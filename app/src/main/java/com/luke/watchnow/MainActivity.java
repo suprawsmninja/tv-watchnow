@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     /** The mic button opens the VoiceSearch alias; a "query" extra searches straight away. */
     private void handleSearchIntent(Intent in) {
         String query = in.getStringExtra("query");
+        Log.i(TAG, "intent " + in.getComponent() + " query=" + query);
         boolean voice = in.getComponent() != null && in.getComponent().getClassName().endsWith(".VoiceSearch");
         if (query == null && !voice) return;
         searchMode = true;
@@ -120,7 +121,9 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
                 .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.listen_prompt));
         try {
-            startActivityForResult(i, LISTEN);
+            // Google's own listener (it uses the remote's mic); otherwise a chooser appears between it and the TTS app.
+            Intent google = new Intent(i).setPackage("com.google.android.katniss");
+            startActivityForResult(google.resolveActivity(getPackageManager()) != null ? google : i, LISTEN);
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, R.string.no_speech, Toast.LENGTH_LONG).show();
             finish();
@@ -146,6 +149,12 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         heroTitle.setText(getString(R.string.quoted, query));
         heroSub.setText("");
         heroOverview.setText("");
+        heroServiceLogo.setImageBitmap(null);   // nothing from the last search left behind
+        heroServiceLogo.setVisibility(View.GONE);
+        heroService.setVisibility(View.INVISIBLE);
+        heroA.animate().alpha(0f).setDuration(250).start();
+        heroB.animate().alpha(0f).setDuration(250).start();
+        heroUri = null;
         Context app = getApplicationContext();
         new Thread(() -> {   // its own thread: the shared executor may be busy or shut down
             List<Item> found;

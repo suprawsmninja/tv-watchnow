@@ -14,6 +14,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Voice search: what was said, looked up on TMDB, kept to what is streaming on this house's services in Australia.
@@ -31,11 +37,38 @@ final class Search {
         Services.resolve(ctx);
         if (Services.usable(true).isEmpty()) tmdb.loadProviders();
         List<Services.Service> services = Services.usable(true);
+        List<Item> candidates = tmdb.searchMulti(query);
+        // When some titles match what was said, the loose matches TMDB adds after them are noise.
+        String q = query.toLowerCase(java.util.Locale.ROOT);
+        boolean anyTitle = false;
+        for (Item it : candidates) if (!it.viaPerson && it.title.toLowerCase(java.util.Locale.ROOT).contains(q)) anyTitle = true;
+        // A person's name ("tom cruise") keeps their films; a title keeps only titles that match it.
+        boolean person = !candidates.isEmpty() && candidates.get(0).viaPerson;
+        if (anyTitle) candidates.removeIf(it -> person ? !it.viaPerson && !it.title.toLowerCase(java.util.Locale.ROOT).contains(q)
+                : !it.title.toLowerCase(java.util.Locale.ROOT).contains(q));
+        if (candidates.size() > MAX_LOOKUPS) candidates = new ArrayList<>(candidates.subList(0, MAX_LOOKUPS));
+        // One provider lookup per title, all at once.
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, Math.min(8, candidates.size())));
+        List<Future<Services.Service>> lookups = new ArrayList<>();
+        for (Item it : candidates) lookups.add(pool.submit(() -> tmdb.streamingOn(it.tv, it.tmdbId, services)));
         List<Item> found = new ArrayList<>();
-        for (Item it : tmdb.searchMulti(query)) {
-            if (found.size() >= MAX_LOOKUPS) break;
-            it.service = tmdb.streamingOn(it.tv, it.tmdbId, services);
-            if (it.service != null) found.add(it);
+        try {
+            for (int i = 0; i < candidates.size(); i++) {
+                try {
+                    Services.Service s = lookups.get(i).get(15, TimeUnit.SECONDS);
+                    if (s != null) {
+                        candidates.get(i).service = s;
+                        found.add(candidates.get(i));
+                    }
+                } catch (ExecutionException | TimeoutException e) {
+                    Log.w(TAG, "providers failed for " + candidates.get(i).title + ": " + e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
         }
         try {
             addLinks(found);

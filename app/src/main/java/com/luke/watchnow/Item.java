@@ -28,6 +28,8 @@ final class Item {
     boolean tv;
     /** Voice search: a web address the service's app opens straight at this title; null to open the app. */
     String link;
+    /** Found through a person (an actor's known titles), not by its own title. */
+    boolean viaPerson;
     /** The "Surprise Me" tile at the end of Family Movie Night. */
     boolean shuffle;
 

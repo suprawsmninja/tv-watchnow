@@ -13,4 +13,5 @@
     <string name="search_row">“%1$s” on your services</string>
     <string name="search_none">“%1$s” isn\'t streaming on any of your services</string>
     <string name="search_failed">Couldn\'t search for “%1$s”. Check the TV is online.</string>
+    <string name="voice_watcher_description">Passes what you say to Google Assistant to Watch Now, which finds it on your streaming services.</string>
 </resources>

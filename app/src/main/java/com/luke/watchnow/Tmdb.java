@@ -181,20 +181,21 @@ final class Tmdb {
             String type = o.optString("media_type");
             if (type.equals("person")) {
                 JSONArray known = o.optJSONArray("known_for");
-                for (int k = 0; known != null && k < known.length(); k++) add(out, known.getJSONObject(k));
+                for (int k = 0; known != null && k < known.length(); k++) add(out, known.getJSONObject(k), true);
             } else {
-                add(out, o);
+                add(out, o, false);
             }
         }
         return out;
     }
 
-    private static void add(List<Item> out, JSONObject o) {
+    private static void add(List<Item> out, JSONObject o, boolean viaPerson) {
         String type = o.optString("media_type");
         if (!type.equals("movie") && !type.equals("tv")) return;
         Item it = fromJson(o, type.equals("tv"));
         if (it == null) return;
         for (Item seen : out) if (seen.key().equals(it.key())) return;
+        it.viaPerson = viaPerson;
         out.add(it);
     }
 
