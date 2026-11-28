@@ -170,7 +170,6 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         searchQuery = query;
         adapter.setRows(new ArrayList<>());
         showState(getString(R.string.searching, query), getString(R.string.searching_hint), true, false);
-        softBackdrop();
         heroTitle.setText("");
         heroSub.setText("");
         heroOverview.setText("");
@@ -199,7 +198,6 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         if (found == null || found.isEmpty()) {
             if (found == null) showState(getString(R.string.search_failed_title), getString(R.string.search_failed_hint), false, true);
             else showState(getString(R.string.search_none_title, query), getString(R.string.search_none_hint), false, true);
-            softBackdrop();
             return;
         }
         hideState();
@@ -269,6 +267,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             if (it.title == null) continue;
             String key = norm(it.title);
             String url = cache.getString(key, null);
+            if ((it.overview == null || it.overview.isEmpty())) it.overview = cache.getString(key + "#o", "");
             // A miss is remembered for a day only: TMDB may simply have been unreachable.
             if ("".equals(url) && now - cache.getLong(key + "#t", 0) > 24 * 3600_000L) url = null;
             if (url == null && tmdb.hasKey()) {
@@ -279,6 +278,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                         String h = norm(hit.title);
                         if (h.equals(key) || key.startsWith(h + " ") || h.startsWith(key + " ")) {
                             url = hit.backdrop;
+                            edit.putString(key + "#o", hit.overview);
                             if (it.overview == null || it.overview.isEmpty()) it.overview = hit.overview;
                             break;
                         }
@@ -359,36 +359,14 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             stateBox.animate().alpha(1f).setDuration(200).start();
         }
         if (buttons) searchAgain.requestFocus();
+        findViewById(R.id.stateBg).setVisibility(searchMode ? View.VISIBLE : View.GONE);
         stateBox.announceForAccessibility(hint == null ? title : title + ". " + hint);
-    }
-
-    /** Behind a message: something from the house's own rows, dimmed, so the screen is never a black void. */
-    private void softBackdrop() {
-        Context app = getApplicationContext();
-        new Thread(() -> {
-            String uri = null;
-            for (Feed.Row r : Feed.load(app)) {
-                for (Item it : r.items) if (it.backdrop != null && !it.backdrop.isEmpty()) { uri = it.backdrop; break; }
-                if (uri != null) break;
-            }
-            String art = uri;
-            main.post(() -> {
-                if (art == null || isDestroyed() || stateBox.getVisibility() != View.VISIBLE) return;
-                heroUri = art;
-                heroA.animate().cancel();
-                heroA.setAlpha(0f);
-                images.load(art, getResources().getDisplayMetrics().widthPixels, heroA);
-                if (android.os.Build.VERSION.SDK_INT >= 31) heroA.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                        40f, 40f, android.graphics.Shader.TileMode.CLAMP));
-                heroA.animate().alpha(0.35f).setDuration(600).start();
-                heroAShown = true;
-            });
-        }, "backdrop").start();
     }
 
     private void hideState() {
         stateBox.animate().cancel();
         stateBox.setVisibility(View.GONE);
+        findViewById(R.id.stateBg).setVisibility(View.GONE);
     }
 
     /** Back from further down the rows goes to the top first, as the Apple TV app does; Back at the top leaves. */
@@ -420,6 +398,19 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
     // ---- focus and the hero ---------------------------------------------------------------------
 
+    /** Up/Down from a card: the next row, on the card last focused there (the first, the first time). */
+    @Override public boolean onVertical(int row, int by) {
+        int target = row + by;
+        if (target < 0 || target >= adapter.getItemCount()) return false;
+        int pos = adapter.rememberedCard(target);
+        rowsView.scrollToPosition(target);
+        rowsView.post(() -> {
+            RecyclerView.ViewHolder h = rowsView.findViewHolderForAdapterPosition(target);
+            if (h != null) adapter.focusCard(h, pos);
+        });
+        return true;
+    }
+
     @Override public void onFocused(int row, Item item) {
         if (row != focusedRow) {
             focusedRow = row;
@@ -437,6 +428,23 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         pendingHero = item;
         main.removeCallbacks(showPendingHero);
         main.postDelayed(showPendingHero, 220);
+    }
+
+    /** The hero's name on one line where it can be: 40sp, stepping down to 28sp; two lines only beyond that. */
+    private boolean fitTitle(String title) {
+        float dp = getResources().getDisplayMetrics().density;
+        float room = 520 * dp;
+        android.text.TextPaint p = new android.text.TextPaint(heroTitle.getPaint());
+        for (int sp : new int[]{40, 36, 32, 28}) {
+            p.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp,
+                    getResources().getDisplayMetrics()));
+            if (p.measureText(title) <= room) {
+                heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp);
+                return true;
+            }
+        }
+        heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 30);
+        return false;
     }
 
     private boolean holdHintShown;
@@ -459,10 +467,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private void showHero(Item it) {
         heroTitle.setText(it.title);
         // A long name drops a size so the name and the overview stay clear of the first row.
-        heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, it.title.length() > 24 ? 32 : 40);
-        // A title on two lines leaves room for one line of story, so the text stays clear of the first row.
-        heroOverview.setMaxLines(it.title.length() > 30 ? 1 : 2);
-        heroSub.setText(it.subtitle);
+        boolean oneLine = fitTitle(it.title);
+        // A title that still needs two lines leaves room for one line of story, clear of the first row.
+        heroOverview.setMaxLines(oneLine ? 2 : 1);
+        heroSub.setText(Text.dots(it.subtitle));
         heroOverview.setText(trimOverview(it.overview));
         Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
         android.graphics.Bitmap logo = ServiceLogos.get(this, svc);

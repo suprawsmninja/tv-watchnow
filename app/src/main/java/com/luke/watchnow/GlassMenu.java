@@ -27,7 +27,7 @@ final class GlassMenu {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(0));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.4f);
+            w.setDimAmount(0.6f);
         }
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);

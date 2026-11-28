@@ -32,6 +32,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         void onLongPressed(Item item, View card);
         /** The row's "Surprise Me" tile. */
         void onShuffle(Feed.Row row);
+        /** Up or Down from a card in this row; false leaves it to Android. */
+        boolean onVertical(int row, int by);
     }
 
     private final Context ctx;
@@ -49,9 +51,41 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         pool.setMaxRecycledViews(0, 30);
     }
 
+    /** Each row's last focused card, by row title, so coming back to a row lands where you left it. */
+    private final java.util.Map<String, Integer> remembered = new java.util.HashMap<>();
+
+    int rememberedCard(int row) {
+        if (row < 0 || row >= rows.size()) return 0;
+        Integer p = remembered.get(rows.get(row).title);
+        return p == null ? 0 : Math.min(p, rows.get(row).items.size() - 1);
+    }
+
+    /** Focuses card pos of the row held by h, scrolling it into place first if it isn't laid out. */
+    void focusCard(RecyclerView.ViewHolder h, int pos) {
+        if (!(h instanceof RowHolder)) return;
+        RecyclerView list = ((RowHolder) h).list;
+        RecyclerView.ViewHolder c = list.findViewHolderForAdapterPosition(pos);
+        if (c instanceof CardHolder && c.itemView.getLeft() >= 0) {
+            ((CardHolder) c).frame.requestFocus();
+            return;
+        }
+        list.scrollToPosition(pos);
+        list.post(() -> {
+            RecyclerView.ViewHolder late = list.findViewHolderForAdapterPosition(pos);
+            if (late instanceof CardHolder) ((CardHolder) late).frame.requestFocus();
+        });
+    }
+
     void setRows(List<Feed.Row> rows) {
+        if (!sameTitles(this.rows, rows)) remembered.clear();
         this.rows = rows;
         notifyDataSetChanged();
+    }
+
+    private static boolean sameTitles(List<Feed.Row> a, List<Feed.Row> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!a.get(i).title.equals(b.get(i).title)) return false;
+        return true;
     }
 
     List<Feed.Row> rows() {
@@ -101,9 +135,22 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         Feed.Row row = rows.get(position);
         h.header.setText(row.title);
         // Every row's cards line up with the Top 10 cards, which sit just right of their rank numbers.
-        h.list.setPaddingRelative(px(row.ranked ? 56 : 56 + RANK_ROOM), h.list.getPaddingTop(),
+        h.list.setPaddingRelative(row.ranked ? px(56) - firstRankOffset() : px(56), h.list.getPaddingTop(),
                 h.list.getPaddingEnd(), h.list.getPaddingBottom());
         h.list.setAdapter(new CardAdapter(row, position));
+    }
+
+    private int rankOffset = -1;
+
+    /** How far the "1" card's picture sits from the row's start: so #1's picture, too, lands on the 56dp line. */
+    private int firstRankOffset() {
+        if (rankOffset < 0) {
+            android.text.TextPaint p = new android.text.TextPaint();
+            p.setTypeface(Fonts.get(ctx, R.font.outfit_bold));
+            p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 84, ctx.getResources().getDisplayMetrics()));
+            rankOffset = Math.max(0, Math.round(p.measureText("1")) - px(14));
+        }
+        return rankOffset;
     }
 
     private int px(float v) {
@@ -166,7 +213,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 h.title.setText(it.title);
                 h.shuffleLabel.setText("🎰\nSurprise\nMe");
             } else if (cover) {
-                h.title.setText(it.service == null ? it.subtitle : it.service.name + "  ·  " + it.subtitle);
+                h.title.setText(Text.dots(it.service == null ? it.subtitle : it.service.name + " · " + it.subtitle));
                 h.wideTitle.setText(it.title);
                 images.load(it.poster, px(POSTER_W), h.image);
             } else if (!it.shuffle) {
@@ -188,12 +235,19 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 h.badge.setVisibility(View.GONE);
             }
             h.frame.setOnKeyListener((v, keyCode, event) -> {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    return listener.onVertical(rowIndex, keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+                }
                 if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
                 if (event.getAction() == KeyEvent.ACTION_DOWN) step(h, keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
                 return true;
             });
             h.frame.setOnFocusChangeListener((v, focused) -> {
-                if (focused) parkAtStart(h);
+                if (focused) {
+                    parkAtStart(h);
+                    remembered.put(row.title, h.getBindingAdapterPosition());
+                }
                 if (h.cover) {
                     growTo(h, focused ? WIDE_W : POSTER_W);
                     h.title.setVisibility(focused ? View.VISIBLE : View.INVISIBLE);
@@ -260,7 +314,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
 
     /** Where every row's focused picture starts, from the row's left edge. */
     private int cardX() {
-        return px(56 + RANK_ROOM);
+        return px(56);
     }
 
     /** The picture's left edge inside its card (past the rank number, if any). */

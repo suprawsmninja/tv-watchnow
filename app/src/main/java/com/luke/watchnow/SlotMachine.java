@@ -63,8 +63,9 @@ final class SlotMachine {
         col.setGravity(Gravity.CENTER);
 
         TextView heading = text(18, 0xB3FFFFFF);
-        heading.setText("🎰  Family Movie Night");
-        heading.setLetterSpacing(0.1f);
+        heading.setText("FAMILY MOVIE NIGHT");
+        heading.setTypeface(Fonts.get(activity, R.font.outfit_semibold));
+        heading.setLetterSpacing(0.14f);
         col.addView(heading);
 
         // The reel: one window onto the film strip, in a gold arcade frame.
@@ -164,6 +165,7 @@ final class SlotMachine {
         TextView t = new TextView(activity);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
+        t.setTypeface(Fonts.get(activity, R.font.outfit_regular));
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
         return t;
