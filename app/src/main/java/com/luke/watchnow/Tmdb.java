@@ -101,7 +101,7 @@ final class Tmdb {
             if (!family) continue;
             Item it = fromJson(o, false);
             if (it == null || !kidSafe(it.tmdbId)) continue;
-            it.service = streamingOn(it.tmdbId, services);
+            it.service = streamingOn(false, it.tmdbId, services);
             if (it.service != null) out.add(it);
         }
         return out;
@@ -125,15 +125,17 @@ final class Tmdb {
         return us != null && (us.equals("G") || us.equals("PG"));
     }
 
-    private Services.Service streamingOn(int movieId, List<Services.Service> services) throws IOException, JSONException {
-        JSONObject au = get("/movie/" + movieId + "/watch/providers", null).optJSONObject("results");
+    /** The first of these services (in their order) that streams the title in Australia, or null. */
+    Services.Service streamingOn(boolean tv, int id, List<Services.Service> services) throws IOException, JSONException {
+        JSONObject au = get("/" + (tv ? "tv" : "movie") + "/" + id + "/watch/providers", null).optJSONObject("results");
         au = au == null ? null : au.optJSONObject(REGION);
         if (au == null) return null;
         for (String kind : new String[]{"flatrate", "free", "ads"}) {
             JSONArray list = au.optJSONArray(kind);
-            for (int i = 0; list != null && i < list.length(); i++) {
-                int id = list.getJSONObject(i).optInt("provider_id");
-                for (Services.Service s : services) if (s.providerId == id) return s;
+            for (Services.Service s : services) {
+                for (int i = 0; list != null && i < list.length(); i++) {
+                    if (s.providerId == list.getJSONObject(i).optInt("provider_id")) return s;
+                }
             }
         }
         return null;
@@ -164,6 +166,36 @@ final class Tmdb {
             if (it != null) return it;
         }
         return null;
+    }
+
+    /**
+     * Films and shows for a spoken query, most relevant first. A person ("Tom Cruise") brings their best-known
+     * titles in at the person's place.
+     */
+    List<Item> searchMulti(String query) throws IOException, JSONException {
+        JSONArray results = get("/search/multi", Map.of("query", query, "include_adult", "false", "region", REGION))
+                .optJSONArray("results");
+        List<Item> out = new ArrayList<>();
+        for (int i = 0; results != null && i < results.length(); i++) {
+            JSONObject o = results.getJSONObject(i);
+            String type = o.optString("media_type");
+            if (type.equals("person")) {
+                JSONArray known = o.optJSONArray("known_for");
+                for (int k = 0; known != null && k < known.length(); k++) add(out, known.getJSONObject(k));
+            } else {
+                add(out, o);
+            }
+        }
+        return out;
+    }
+
+    private static void add(List<Item> out, JSONObject o) {
+        String type = o.optString("media_type");
+        if (!type.equals("movie") && !type.equals("tv")) return;
+        Item it = fromJson(o, type.equals("tv"));
+        if (it == null) return;
+        for (Item seen : out) if (seen.key().equals(it.key())) return;
+        out.add(it);
     }
 
     private static Item fromJson(JSONObject o, boolean tv) {

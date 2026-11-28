@@ -26,6 +26,8 @@ final class Item {
     double popularity;
     int tmdbId;
     boolean tv;
+    /** Voice search: a web address the service's app opens straight at this title; null to open the app. */
+    String link;
     /** The "Surprise Me" tile at the end of Family Movie Night. */
     boolean shuffle;
 

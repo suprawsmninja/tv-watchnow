@@ -6,4 +6,11 @@
     <string name="nothing">Nothing to show yet. Check the TV is online.</string>
     <string name="opening">Opening %1$s: %2$s</string>
     <string name="not_installed">%1$s isn\'t installed on this TV</string>
+    <string name="listen_prompt">What do you want to watch?</string>
+    <string name="no_speech">Voice search isn\'t available on this TV</string>
+    <string name="searching">Looking for “%1$s” on your services…</string>
+    <string name="quoted">“%1$s”</string>
+    <string name="search_row">“%1$s” on your services</string>
+    <string name="search_none">“%1$s” isn\'t streaming on any of your services</string>
+    <string name="search_failed">Couldn\'t search for “%1$s”. Check the TV is online.</string>
 </resources>

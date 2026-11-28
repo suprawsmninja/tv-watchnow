@@ -8,6 +8,7 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognizerIntent;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.view.View;
@@ -50,6 +51,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private int focusedRow = -1;
     private Item pendingHero;
     private boolean refreshing;
+    /** Voice search (the VoiceSearch alias, or a "query" extra): this screen shows only the results. */
+    private boolean searchMode;
+    private String searchQuery;
+    private static final int LISTEN = 1;
 
     private final Runnable showPendingHero = () -> {
         if (pendingHero != null) showHero(pendingHero);
@@ -86,12 +91,98 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         rowsView.setItemAnimator(null);
         rowsView.setAdapter(adapter);
         rowsView.setClipChildren(false);
+
+        handleSearchIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        setIntent(in);
+        handleSearchIntent(in);
+    }
+
+    /** The mic button opens the VoiceSearch alias; a "query" extra searches straight away. */
+    private void handleSearchIntent(Intent in) {
+        String query = in.getStringExtra("query");
+        boolean voice = in.getComponent() != null && in.getComponent().getClassName().endsWith(".VoiceSearch");
+        if (query == null && !voice) return;
+        searchMode = true;
+        if (query != null) runSearch(query);
+        else listen();
+    }
+
+    // ---- voice search ---------------------------------------------------------------------------
+
+    /** Google's speech recognition listens; nothing is spoken back. */
+    private void listen() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-AU")
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.listen_prompt));
+        try {
+            startActivityForResult(i, LISTEN);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.no_speech, Toast.LENGTH_LONG).show();
+            finish();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != LISTEN) return;
+        List<String> heard = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        if (result != RESULT_OK || heard == null || heard.isEmpty()) {
+            if (searchQuery == null) finish();   // nothing said and no earlier results: back where we came from
+            return;
+        }
+        runSearch(heard.get(0));
+    }
+
+    private void runSearch(String query) {
+        searchQuery = query;
+        adapter.setRows(new ArrayList<>());
+        status.setText(getString(R.string.searching, query));
+        status.setVisibility(View.VISIBLE);
+        heroTitle.setText(getString(R.string.quoted, query));
+        heroSub.setText("");
+        heroOverview.setText("");
+        Context app = getApplicationContext();
+        new Thread(() -> {   // its own thread: the shared executor may be busy or shut down
+            List<Item> found;
+            try {
+                found = Search.run(app, tmdb, query);
+            } catch (Exception e) {
+                Log.w(TAG, "search failed for " + query, e);
+                found = null;
+            }
+            List<Item> results = found;
+            main.post(() -> { if (!isDestroyed()) showResults(query, results); });
+        }, "search").start();
+    }
+
+    private void showResults(String query, List<Item> found) {
+        if (!query.equals(searchQuery)) return;
+        if (found == null || found.isEmpty()) {
+            status.setText(getString(found == null ? R.string.search_failed : R.string.search_none, query));
+            return;
+        }
+        status.setVisibility(View.GONE);
+        List<Feed.Row> rows = new ArrayList<>();
+        rows.add(new Feed.Row(getString(R.string.search_row, query), found, false));
+        adapter.setRows(rows);
+        focusedRow = -1;
+        rowsView.scrollToPosition(0);
+        rowsView.post(() -> {
+            RecyclerView.ViewHolder h = rowsView.findViewHolderForAdapterPosition(0);
+            if (h != null) h.itemView.requestFocus();
+        });
+        showHero(found.get(0));
     }
 
     @Override protected void onResume() {
         super.onResume();
         main.post(tick);
-        load();
+        if (!searchMode) load();
     }
 
     @Override protected void onPause() {
@@ -166,6 +257,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     }
 
     private void updateStatus() {
+        if (searchMode) return;
         int msg = 0;
         if (!tmdb.hasKey()) msg = R.string.no_key;
         else if (adapter.getItemCount() == 0) msg = refreshing ? R.string.loading : R.string.nothing;
@@ -280,6 +372,16 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     // ---- opening a title ------------------------------------------------------------------------
 
     @Override public void onClicked(Item it) {
+        // Voice search: straight to the title in its app, when Wikidata gave its id there.
+        if (it.link != null && it.service != null && it.service.pkg != null) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it.link))
+                        .setPackage(it.service.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(TAG, "link failed for " + it.link + ": " + e);
+            }
+        }
         if (it.intentUri != null) {
             try {
                 Intent i = Intent.parseUri(it.intentUri, Intent.URI_INTENT_SCHEME);

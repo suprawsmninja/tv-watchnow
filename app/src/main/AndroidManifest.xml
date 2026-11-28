@@ -23,6 +23,9 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <application
@@ -44,6 +47,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Voice search: the remote's mic button opens this (the launcher's app_keys). Listens, then shows
+             what was said that is streaming on the house's services. -->
+        <activity-alias
+            android:name=".VoiceSearch"
+            android:targetActivity=".MainActivity"
+            android:exported="true" />
 
         <!-- The launcher's shelf art (ShelfProvider): public backdrops only, read-only. -->
         <provider

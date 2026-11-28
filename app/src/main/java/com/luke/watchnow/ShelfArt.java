@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 
 /**
@@ -56,12 +57,23 @@ final class ShelfArt {
     }
 
     private static File index(Context ctx) {
-        return new File(ctx.getFilesDir(), "shelf-v2.json");
+        return new File(ctx.getFilesDir(), "shelf-v3.json");
     }
 
     static boolean stale(Context ctx) {
         File f = index(ctx);
-        return !f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE_MS;
+        if (!f.exists()) return true;
+        long age = System.currentTimeMillis() - f.lastModified();
+        // Also stale once the day has turned, so the daily pick changes in the morning.
+        return age > MAX_AGE_MS || day(f.lastModified()) != day();
+    }
+
+    private static long day() {
+        return day(System.currentTimeMillis());
+    }
+
+    private static long day(long millis) {
+        return (millis + java.util.TimeZone.getDefault().getOffset(millis)) / (24L * 60 * 60 * 1000);
     }
 
     /** Starts a rebuild in the background unless one is running or the art is fresh. */
@@ -88,16 +100,29 @@ final class ShelfArt {
                 List<Item> items = new ArrayList<>();
                 for (boolean tv : new boolean[]{true, false}) {
                     try {
-                        // What is current: shows with an episode in the last six months, films from the last two years.
+                        // What is new: shows that started in the last two years and aired in the last three months,
+                        // films from the last year. Long-running shows (SVU, The Rookie) otherwise top it for ever.
                         items.addAll(tmdb.discover(tv, s, tv
-                                ? Map.of("sort_by", "popularity.desc", "vote_count.gte", "30", "air_date.gte", Tmdb.daysAgo(180),
+                                ? Map.of("sort_by", "popularity.desc", "vote_count.gte", "10", "air_date.gte", Tmdb.daysAgo(90),
+                                        "first_air_date.gte", Tmdb.daysAgo(730),
                                         "without_genres", "10763,10764,10767")   // no news, reality or talk shows
-                                : Map.of("sort_by", "popularity.desc", "vote_count.gte", "30", "primary_release_date.gte", Tmdb.daysAgo(730))));
+                                : Map.of("sort_by", "popularity.desc", "vote_count.gte", "10", "primary_release_date.gte", Tmdb.daysAgo(365))));
                     } catch (IOException | JSONException e) {
                         Log.w(TAG, "shelf art " + s.name + " failed", e);
                     }
                 }
+                if (items.size() < PER_APP) {   // a small catalogue: fall back to what is popular and still airing
+                    try {
+                        items.addAll(tmdb.discover(true, s, Map.of("sort_by", "popularity.desc", "vote_count.gte", "30",
+                                "air_date.gte", Tmdb.daysAgo(180), "without_genres", "10763,10764,10767")));
+                    } catch (IOException | JSONException e) {
+                        Log.w(TAG, "shelf art " + s.name + " fallback failed", e);
+                    }
+                }
                 Collections.sort(items, (a, b) -> Double.compare(b.popularity, a.popularity));
+                // A different handful of the top twenty each day, so the shelf doesn't show the same eight all week.
+                if (items.size() > 20) items.subList(20, items.size()).clear();
+                Collections.shuffle(items, new Random(day() * 31L + s.pkg.hashCode()));
                 // Netflix publishes what Australia actually watched this week: that goes first.
                 if ("Netflix".equals(s.name)) items.addAll(0, Feed.netflixTop10(tmdb));
                 Set<String> seen = new HashSet<>();
@@ -115,7 +140,7 @@ final class ShelfArt {
             List<Item> mix = new ArrayList<>();
             for (int i = 0; i < 2; i++) for (List<Item> list : perService) if (list.size() > i) mix.add(list.get(i));
             if (!mix.isEmpty()) out.put(ctx.getPackageName(), slides(ctx, tmdb, mix, keep));
-            File tmp = new File(ctx.getFilesDir(), "shelf-v2.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "shelf-v3.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(out.toString().getBytes(StandardCharsets.UTF_8));
             }
