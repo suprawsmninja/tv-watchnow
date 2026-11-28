@@ -66,6 +66,26 @@ final class Tmdb {
         Log.d(TAG, "TMDB AU providers not used: " + unmatched);
     }
 
+    /** TMDB's recommendations for a title (what people who liked it also liked), then its "similar" list. */
+    List<Item> recommendations(boolean tv, int id) throws IOException, JSONException {
+        List<Item> out = new ArrayList<>();
+        String base = "/" + (tv ? "tv" : "movie") + "/" + id;
+        for (String path : new String[]{base + "/recommendations", base + "/similar"}) {
+            for (int page = 1; page <= 2; page++) {
+                JSONArray results = get(path, Map.of("page", String.valueOf(page))).optJSONArray("results");
+                for (int i = 0; results != null && i < results.length(); i++) {
+                    Item it = fromJson(results.getJSONObject(i), tv);
+                    if (it == null || it.tmdbId == id) continue;
+                    boolean seen = false;
+                    for (Item o : out) if (o.key().equals(it.key())) seen = true;
+                    if (!seen) out.add(it);
+                }
+            }
+            if (out.size() >= 30) break;
+        }
+        return out;
+    }
+
     /** One page of what's trending this week, worldwide, in TMDB's order. */
     List<Item> trending(boolean tv, int page) throws IOException, JSONException {
         JSONArray results = get("/trending/" + (tv ? "tv" : "movie") + "/week", Map.of("page", String.valueOf(page)))

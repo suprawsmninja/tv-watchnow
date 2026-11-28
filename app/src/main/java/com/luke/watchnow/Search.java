@@ -103,6 +103,40 @@ final class Search {
         return found;
     }
 
+    /** Titles like this one that stream on the household's services, in TMDB's order of likeness, up to 20. */
+    static List<Item> similar(Tmdb tmdb, boolean tv, int id) throws IOException, JSONException {
+        List<Services.Service> services = Services.usable(true);
+        if (services.isEmpty()) {
+            tmdb.loadProviders();
+            services = Services.usable(true);
+        }
+        List<Services.Service> on = services;
+        List<Item> candidates = tmdb.recommendations(tv, id);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Future<Services.Service>> lookups = new ArrayList<>();
+        for (Item it : candidates) lookups.add(pool.submit(() -> tmdb.streamingOn(it.tv, it.tmdbId, on)));
+        List<Item> found = new ArrayList<>();
+        try {
+            for (int i = 0; i < candidates.size() && found.size() < 20; i++) {
+                try {
+                    Services.Service s = lookups.get(i).get(15, TimeUnit.SECONDS);
+                    if (s == null) continue;
+                    candidates.get(i).service = s;
+                    found.add(candidates.get(i));
+                } catch (ExecutionException | TimeoutException e) {
+                    Log.w(TAG, "providers failed for " + candidates.get(i).title + ": " + e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        Log.i(TAG, "similar to " + (tv ? "tv " : "movie ") + id + ": " + found.size() + " of " + candidates.size());
+        return found;
+    }
+
     /** Wikidata properties holding each service's own id for a film or a show. */
     private static final String[][] IDS = {
             // service, movie property, series property

@@ -55,6 +55,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     /** Voice search (the VoiceSearch alias, or a "query" extra): this screen shows only the results. */
     private boolean searchMode;
     private String searchQuery;
+    /** The results row's heading: “x” on your services, or More Like X. */
+    private String resultsRow;
     private static final int LISTEN = 1;
 
     private final Runnable showPendingHero = () -> {
@@ -116,6 +118,12 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     /** The mic button opens the VoiceSearch alias; a "query" extra searches straight away. */
     private void handleSearchIntent(Intent in) {
         String query = in.getStringExtra("query");
+        int similarId = in.getIntExtra("similar_id", 0);
+        if (similarId > 0) {
+            searchMode = true;
+            runSimilar(similarId, in.getBooleanExtra("similar_tv", false), in.getStringExtra("similar_title"));
+            return;
+        }
         Log.i(TAG, "intent " + in.getComponent() + " query=" + query);
         boolean voice = in.getComponent() != null && in.getComponent().getClassName().endsWith(".VoiceSearch");
         if (query == null && !voice) {
@@ -184,9 +192,27 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     }
 
     private void runSearch(String query) {
+        Context app = getApplicationContext();
+        runLookup(query, getString(R.string.searching, query), getString(R.string.search_row, query),
+                () -> Search.run(app, tmdb, query, false));
+    }
+
+    /** "Find Similar" from the hold menu: titles like this one, on the household's services. */
+    private void runSimilar(int id, boolean tv, String title) {
+        runLookup("similar:" + (tv ? "tv:" : "movie:") + id, getString(R.string.finding_similar, title),
+                getString(R.string.similar_row, title), () -> Search.similar(tmdb, tv, id));
+    }
+
+    private interface Lookup {
+        List<Item> run() throws Exception;
+    }
+
+    /** Clears the screen, shows the waiting state, then the one row of results (or the empty state). */
+    private void runLookup(String query, String waiting, String rowTitle, Lookup lookup) {
         searchQuery = query;
+        resultsRow = rowTitle;
         adapter.setRows(new ArrayList<>());
-        showState(getString(R.string.searching, query), getString(R.string.searching_hint), true, false);
+        showState(waiting, getString(R.string.searching_hint), true, false);
         heroTitle.setText("");
         heroSub.setText("");
         heroOverview.setText("");
@@ -196,11 +222,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         heroA.animate().alpha(0f).setDuration(250).start();
         heroB.animate().alpha(0f).setDuration(250).start();
         heroUri = null;
-        Context app = getApplicationContext();
         new Thread(() -> {   // its own thread: the shared executor may be busy or shut down
             List<Item> found;
             try {
-                found = Search.run(app, tmdb, query, false);
+                found = lookup.run();
             } catch (Exception e) {
                 Log.w(TAG, "search failed for " + query, e);
                 found = null;
@@ -223,12 +248,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         if (!query.equals(searchQuery)) return;
         if (found == null || found.isEmpty()) {
             if (found == null) showState(getString(R.string.search_failed_title), getString(R.string.search_failed_hint), false, true);
+            else if (query.startsWith("similar:")) showState(getString(R.string.similar_none_title), getString(R.string.similar_none_hint), false, true);
             else showState(getString(R.string.search_none_title, query), getString(R.string.search_none_hint), false, true);
             return;
         }
         hideState();
         List<Feed.Row> rows = new ArrayList<>();
-        rows.add(new Feed.Row(getString(R.string.search_row, query), found, false));
+        rows.add(new Feed.Row(resultsRow != null ? resultsRow : getString(R.string.search_row, query), found, false));
         adapter.setRows(rows);
         focusedRow = -1;
         rowsView.scrollToPosition(0);
@@ -651,9 +677,19 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                 watched ? "Undo Watched" : "Mark as Watched",
                 mark == Ratings.Mark.LIKED ? "Undo More Like This" : "More Like This",
                 mark == Ratings.Mark.DISLIKED ? "Undo Not for Us" : "Not for Us",
+                "Find Similar",
         };
         int current = mark == Ratings.Mark.LIKED ? 1 : mark == Ratings.Mark.DISLIKED ? 2 : watched ? 0 : 0;
         GlassMenu.show(this, it.title, options, current, which -> {
+                    if (which == 3) {
+                        // Its own search screen, so Back returns to these rows.
+                        startActivity(new Intent(Intent.ACTION_MAIN)
+                                .setComponent(new android.content.ComponentName(this, "com.luke.watchnow.VoiceSearch"))
+                                .putExtra("similar_id", it.tmdbId).putExtra("similar_tv", it.tv)
+                                .putExtra("similar_title", it.title)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                        return;
+                    }
                     if (which == 0) ratings.setWatched(it, !watched);
                     if (which == 1) ratings.setMark(it, mark == Ratings.Mark.LIKED ? Ratings.Mark.NONE : Ratings.Mark.LIKED);
                     if (which == 2) ratings.setMark(it, mark == Ratings.Mark.DISLIKED ? Ratings.Mark.NONE : Ratings.Mark.DISLIKED);
