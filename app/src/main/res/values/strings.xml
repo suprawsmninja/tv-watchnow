@@ -9,6 +9,8 @@
     <string name="listen_prompt">What do you want to watch?</string>
     <string name="no_speech">Voice search isn\'t available on this TV</string>
     <string name="searching">Looking for “%1$s”…</string>
+    <string name="searching_hint">Checking your services. Press Back to cancel.</string>
+    <string name="hold_hint">Hold OK for Watched, More Like This and Not for Us</string>
     <string name="quoted">“%1$s”</string>
     <string name="search_row">“%1$s” on your services</string>
     <string name="search_none">“%1$s” isn\'t streaming on any of your services</string>
@@ -17,8 +19,8 @@
     <string name="search_again">Search Again</string>
     <string name="browse">Browse Watch Now</string>
     <string name="search_none_title">Nothing found for “%1$s”</string>
-    <string name="search_none_hint">It isn\'t streaming on your services right now. Try the full title, or an actor\'s name.</string>
-    <string name="search_failed_title">Couldn\'t search right now</string>
+    <string name="search_none_hint">It isn’t streaming on your services right now. Try the full title, or an actor’s name.</string>
+    <string name="search_failed_title">Couldn’t search right now</string>
     <string name="search_failed_hint">Check the TV is online, then try again.</string>
     <string name="popular_fallback">Popular on Your Services</string>
     <string name="end_of_row">End of row</string>

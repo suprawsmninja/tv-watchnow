@@ -30,6 +30,8 @@ final class Item {
     String link;
     /** Found through a person (an actor's known titles), not by its own title. */
     boolean viaPerson;
+    /** The hero has only the app's small tile art: shown softened, never stretched sharp over the screen. */
+    boolean softHero;
     /** The "Surprise Me" tile at the end of Family Movie Night. */
     boolean shuffle;
 

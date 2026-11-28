@@ -91,7 +91,7 @@ final class Search {
             // and the TV apps open their home screen for those, so their cards simply open the app.
     };
 
-    private static void addLinks(List<Item> items) throws IOException, JSONException {
+    static void addLinks(List<Item> items) throws IOException, JSONException {
         StringBuilder movies = new StringBuilder(), shows = new StringBuilder();
         for (Item it : items) {
             if (it.service == null || idProperty(it.service.name, it.tv) == null) continue;

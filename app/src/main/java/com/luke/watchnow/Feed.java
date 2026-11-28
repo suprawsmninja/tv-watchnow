@@ -99,21 +99,59 @@ final class Feed {
                 return out;
             });
 
-            add(rows, "Top 10 Shows", rank(topTv.get(), 10), true);
-            add(rows, "Top 10 Movies", rank(topMovies.get(), 10), true);
-            add(rows, "Top 10 on Netflix in Australia", netflix.get(), true);
-            List<Item> fresh = new ArrayList<>(newTv.get());
-            fresh.addAll(newMovies.get());
+            // Each row on its own: one feed timing out must not take the rows after it down with it.
+            add(rows, "Top 10 Shows", rank(safe(topTv), 10), true);
+            add(rows, "Top 10 Movies", rank(safe(topMovies), 10), true);
+            add(rows, "Top 10 on Netflix in Australia", safe(netflix), true);
+            List<Item> fresh = new ArrayList<>(safe(newTv));
+            fresh.addAll(safe(newMovies));
             sortByPopularity(fresh);
             add(rows, "New on Your Services", first(dedupe(fresh), 20), false);
-            add(rows, "Family Movie Night", familyMix(ctx, familyLiked.get(), familyNew.get(), familyClassic.get()), false);
+            add(rows, "Family Movie Night", familyMix(ctx, safe(familyLiked), safe(familyNew), safe(familyClassic)), false);
         } catch (Exception e) {
             Log.w(TAG, "building rows failed", e);
         } finally {
             pool.shutdownNow();
         }
+        keepMissing(rows, load(ctx));
+        // OK on any card opens the title itself where the app allows it. Small batches: one big Wikidata query
+        // times out, and one slow batch shouldn't cost the others their links.
+        List<Item> every = new ArrayList<>();
+        for (Row r : rows) for (Item it : r.items) if (it.link == null && it.tmdbId != 0) every.add(it);
+        int linked = 0;
+        for (int i = 0; i < every.size(); i += 20) {
+            List<Item> batch = every.subList(i, Math.min(every.size(), i + 20));
+            try {
+                Search.addLinks(batch);
+            } catch (Exception e) {
+                Log.w(TAG, "row links failed: " + e);
+            }
+            for (Item it : batch) if (it.link != null) linked++;
+        }
+        Log.i(TAG, "row links: " + linked + " of " + every.size());
         if (!rows.isEmpty()) save(ctx, rows);
         return rows;
+    }
+
+    private static List<Item> safe(Future<List<Item>> f) {
+        try {
+            return f.get(45, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            Log.w(TAG, "a row failed: " + e);
+        }
+        return new ArrayList<>();
+    }
+
+    /** A row that failed this time keeps its last good version, in its place, rather than vanishing. */
+    private static void keepMissing(List<Row> rows, List<Row> cached) {
+        for (int i = 0; i < cached.size(); i++) {
+            Row old = cached.get(i);
+            boolean have = false;
+            for (Row r : rows) if (r.title.equals(old.title)) have = true;
+            if (!have) rows.add(Math.min(i, rows.size()), old);
+        }
     }
 
     /** Liked-alikes first, then new and classic in turn; nothing watched or turned down; 24 at most. */
@@ -218,7 +256,7 @@ final class Feed {
     // ---- cache ----------------------------------------------------------------------------------
 
     private static File cacheFile(Context ctx) {
-        return new File(ctx.getFilesDir(), "rows-v2.json");
+        return new File(ctx.getFilesDir(), "rows-v4.json");
     }
 
     private static void save(Context ctx, List<Row> rows) {
@@ -231,11 +269,11 @@ final class Feed {
                     items.put(new JSONObject().put("title", it.title).put("subtitle", it.subtitle)
                             .put("overview", it.overview).put("image", it.image).put("backdrop", it.backdrop).put("poster", it.poster == null ? "" : it.poster)
                             .put("service", it.service == null ? "" : it.service.name).put("rank", it.rank)
-                            .put("tmdbId", it.tmdbId).put("tv", it.tv));
+                            .put("tmdbId", it.tmdbId).put("tv", it.tv).put("link", it.link == null ? "" : it.link));
                 }
                 arr.put(o.put("items", items));
             }
-            File tmp = new File(ctx.getFilesDir(), "rows-v2.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "rows-v4.json.tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -269,6 +307,8 @@ final class Feed {
                     it.rank = x.optInt("rank");
                     it.tmdbId = x.optInt("tmdbId");
                     it.tv = x.optBoolean("tv");
+                    it.link = x.optString("link", "");
+                    if (it.link.isEmpty()) it.link = null;
                     list.add(it);
                 }
                 rows.add(new Row(o.getString("title"), list, o.optBoolean("ranked")));

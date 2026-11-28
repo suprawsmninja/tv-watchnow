@@ -169,7 +169,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private void runSearch(String query) {
         searchQuery = query;
         adapter.setRows(new ArrayList<>());
-        showState(getString(R.string.searching, query), null, true, false);
+        showState(getString(R.string.searching, query), getString(R.string.searching_hint), true, false);
+        softBackdrop();
         heroTitle.setText("");
         heroSub.setText("");
         heroOverview.setText("");
@@ -198,6 +199,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         if (found == null || found.isEmpty()) {
             if (found == null) showState(getString(R.string.search_failed_title), getString(R.string.search_failed_hint), false, true);
             else showState(getString(R.string.search_none_title, query), getString(R.string.search_none_hint), false, true);
+            softBackdrop();
             return;
         }
         hideState();
@@ -238,6 +240,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         work.execute(() -> {
             Services.resolve(app);
             Feed.Row cw = Feed.continueWatching(app);
+            addBackdrops(app, cw.items);
             WatchNext.logPreviewPrograms(app);
             ShelfArt.refreshIfStale(app);
             ServiceLogos.ensure(app, BuildConfig.TMDB_KEY);
@@ -254,6 +257,49 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         });
     }
 
+    /**
+     * Continue Watching tiles are the apps' own small artwork, often with "NEW SEASON" printed on it: stretched
+     * over the whole screen they look cheap. The hero gets the title's TMDB backdrop instead, remembered by title.
+     */
+    private void addBackdrops(Context app, List<Item> items) {
+        android.content.SharedPreferences cache = app.getSharedPreferences("cw_backdrops2", MODE_PRIVATE);
+        android.content.SharedPreferences.Editor edit = cache.edit();
+        long now = System.currentTimeMillis();
+        for (Item it : items) {
+            if (it.title == null) continue;
+            String key = norm(it.title);
+            String url = cache.getString(key, null);
+            // A miss is remembered for a day only: TMDB may simply have been unreachable.
+            if ("".equals(url) && now - cache.getLong(key + "#t", 0) > 24 * 3600_000L) url = null;
+            if (url == null && tmdb.hasKey()) {
+                try {
+                    url = "";
+                    for (Item hit : tmdb.searchMulti(it.title)) {
+                        if (hit.viaPerson) continue;
+                        String h = norm(hit.title);
+                        if (h.equals(key) || key.startsWith(h + " ") || h.startsWith(key + " ")) {
+                            url = hit.backdrop;
+                            if (it.overview == null || it.overview.isEmpty()) it.overview = hit.overview;
+                            break;
+                        }
+                    }
+                    edit.putString(key, url).putLong(key + "#t", now);
+                } catch (Exception e) {
+                    Log.w(TAG, "no backdrop for " + it.title + ": " + e);
+                    url = null;
+                }
+            }
+            if (url != null && !url.isEmpty()) it.backdrop = url;
+            else it.softHero = true;
+        }
+        edit.apply();
+    }
+
+    /** "The Lord of the Rings: The Rings of Power!" and "the lord of the rings the rings of power" match. */
+    static String norm(String t) {
+        return t.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+    }
+
     private void show(Feed.Row continueWatching, List<Feed.Row> online) {
         List<Feed.Row> rows = new ArrayList<>();
         if (!continueWatching.items.isEmpty()) rows.add(continueWatching);
@@ -261,6 +307,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             List<Item> items = new ArrayList<>();
             for (Item it : r.items) if (!ratings.hidden(it)) items.add(it);
             if (items.isEmpty()) continue;
+            if (r.ranked) for (int i = 0; i < items.size(); i++) items.get(i).rank = i + 1;   // no gap where one was hidden
             if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile());
             rows.add(new Feed.Row(r.title, items, r.ranked));
         }
@@ -315,6 +362,30 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         stateBox.announceForAccessibility(hint == null ? title : title + ". " + hint);
     }
 
+    /** Behind a message: something from the house's own rows, dimmed, so the screen is never a black void. */
+    private void softBackdrop() {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            String uri = null;
+            for (Feed.Row r : Feed.load(app)) {
+                for (Item it : r.items) if (it.backdrop != null && !it.backdrop.isEmpty()) { uri = it.backdrop; break; }
+                if (uri != null) break;
+            }
+            String art = uri;
+            main.post(() -> {
+                if (art == null || isDestroyed() || stateBox.getVisibility() != View.VISIBLE) return;
+                heroUri = art;
+                heroA.animate().cancel();
+                heroA.setAlpha(0f);
+                images.load(art, getResources().getDisplayMetrics().widthPixels, heroA);
+                if (android.os.Build.VERSION.SDK_INT >= 31) heroA.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                        40f, 40f, android.graphics.Shader.TileMode.CLAMP));
+                heroA.animate().alpha(0.35f).setDuration(600).start();
+                heroAShown = true;
+            });
+        }, "backdrop").start();
+    }
+
     private void hideState() {
         stateBox.animate().cancel();
         stateBox.setVisibility(View.GONE);
@@ -361,16 +432,36 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             RecyclerView.LayoutManager lm = rowsView.getLayoutManager();
             if (lm != null) lm.startSmoothScroll(s);
         }
+        if (item.tmdbId != 0 && !searchMode) maybeShowHoldHint();
         // Only once focus rests: scrolling along a row should not load every backdrop it passes.
         pendingHero = item;
         main.removeCallbacks(showPendingHero);
         main.postDelayed(showPendingHero, 220);
     }
 
+    private boolean holdHintShown;
+
+    /** Hold OK is invisible until someone tells you: a chip says so on the first four visits, then never again. */
+    private void maybeShowHoldHint() {
+        if (holdHintShown) return;
+        holdHintShown = true;
+        android.content.SharedPreferences p = getSharedPreferences("hints", MODE_PRIVATE);
+        int seen = p.getInt("hold", 0);
+        if (seen >= 4) return;
+        p.edit().putInt("hold", seen + 1).apply();
+        View hint = findViewById(R.id.holdHint);
+        hint.setVisibility(View.VISIBLE);
+        hint.animate().alpha(1f).setStartDelay(800).setDuration(300).withEndAction(() ->
+                hint.animate().alpha(0f).setStartDelay(5000).setDuration(400).withEndAction(() ->
+                        hint.setVisibility(View.GONE)).start()).start();
+    }
+
     private void showHero(Item it) {
         heroTitle.setText(it.title);
         // A long name drops a size so the name and the overview stay clear of the first row.
-        heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, it.title.length() > 24 ? 30 : 40);
+        heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, it.title.length() > 24 ? 32 : 40);
+        // A title on two lines leaves room for one line of story, so the text stays clear of the first row.
+        heroOverview.setMaxLines(it.title.length() > 30 ? 1 : 2);
         heroSub.setText(it.subtitle);
         heroOverview.setText(trimOverview(it.overview));
         Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
@@ -393,7 +484,12 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         next.animate().cancel();
         next.setAlpha(0f);
         images.load(uri, getResources().getDisplayMetrics().widthPixels, next);
-        next.animate().alpha(1f).setStartDelay(120).setDuration(450).start();
+        // Only an app's small tile to show: blurred and dimmed, a colour wash rather than a stretched picture.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            next.setRenderEffect(it.softHero ? android.graphics.RenderEffect.createBlurEffect(60f, 60f,
+                    android.graphics.Shader.TileMode.CLAMP) : null);
+        }
+        next.animate().alpha(it.softHero ? 0.55f : 1f).setStartDelay(120).setDuration(450).start();
         prev.animate().alpha(0f).setStartDelay(120).setDuration(450).start();
     }
 
@@ -419,9 +515,9 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         boolean watched = ratings.watched(it);
         Ratings.Mark mark = ratings.mark(it);
         String[] options = {
-                watched ? "✓  Watched" : "Mark as Watched",
-                mark == Ratings.Mark.LIKED ? "👍  Liked" : "👍  More Like This",
-                mark == Ratings.Mark.DISLIKED ? "👎  Not for Us  ✓" : "👎  Not for Us",
+                watched ? "Watched  ✓" : "Mark as Watched",
+                mark == Ratings.Mark.LIKED ? "More Like This  ✓" : "More Like This",
+                mark == Ratings.Mark.DISLIKED ? "Not for Us  ✓" : "Not for Us",
         };
         GlassMenu.show(this, it.title, options, which -> {
                     if (which == 0) ratings.setWatched(it, !watched);

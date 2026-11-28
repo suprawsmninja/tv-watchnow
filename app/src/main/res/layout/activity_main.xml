@@ -115,6 +115,25 @@
         android:shadowColor="#99000000"
         android:shadowRadius="10" />
 
+    <!-- The first few visits: how to reach the rating menu, in a small glass chip at the bottom. -->
+    <TextView
+        android:id="@+id/holdHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="28dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="9dp"
+        android:paddingBottom="9dp"
+        android:background="@drawable/hint_bg"
+        android:text="@string/hold_hint"
+        android:textColor="#F2FFFFFF"
+        android:textSize="17sp"
+        android:fontFamily="@font/outfit_regular"
+        android:alpha="0"
+        android:visibility="gone" />
+
     <!-- Searching, nothing found, offline: one calm message in the middle, never a dead black screen. -->
     <LinearLayout
         android:id="@+id/stateBox"
@@ -126,13 +145,11 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <ProgressBar
+        <com.luke.watchnow.Ring
             android:id="@+id/spinner"
-            style="?android:attr/progressBarStyle"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginBottom="18dp"
-            android:indeterminateTint="#E6FFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginBottom="22dp" />
 
         <TextView
             android:id="@+id/status"
