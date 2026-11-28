@@ -34,7 +34,31 @@ final class Theme {
             "classics", "of", "for", "to", "on", "with", "about", "and", "me", "us", "i", "we", "want", "watch",
             "show", "find", "play", "search", "selection", "section", "collection", "list", "lists", "please",
             "something", "stuff", "things", "ones", "type", "kind", "genre", "category", "themed", "theme",
-            "rated", "rating", "classification", "or", "and"));
+            "rated", "rating", "classification", "or", "and", "from", "in", "era", "decade", "made", "released"));
+
+    private static final String[] DECADE_WORDS = {"twenties", "thirties", "forties", "fifties", "sixties", "seventies",
+            "eighties", "nineties"};
+
+    /**
+     * A decade or a year: "80s", "1980s", "eighties" → {1980, 1989}; "1994" → {1994, 1994}. A bare round year
+     * ("1980") is a decade: it's how the recogniser writes "80s" ("1980 PG movies"). Null when the word is neither.
+     */
+    static int[] years(String w) {
+        for (int i = 0; i < DECADE_WORDS.length; i++) if (w.equals(DECADE_WORDS[i])) return new int[]{1920 + 10 * i, 1929 + 10 * i};
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^'?(\\d0)'?s$").matcher(w);
+        if (m.find()) {
+            int d = Integer.parseInt(m.group(1));
+            int start = d >= 30 ? 1900 + d : 2000 + d;
+            return new int[]{start, start + 9};
+        }
+        m = java.util.regex.Pattern.compile("^((?:19|20)\\d\\d)('?s)?$").matcher(w);
+        if (m.find()) {
+            int y = Integer.parseInt(m.group(1));
+            if (m.group(2) != null || y % 10 == 0) return new int[]{y - y % 10, y - y % 10 + 9};
+            return new int[]{y, y};
+        }
+        return null;
+    }
 
     /** Spoken classifications, as the recogniser writes them, to the AU label TMDB uses. */
     private static final Map<String, String> CERTS = new LinkedHashMap<>();
@@ -97,9 +121,10 @@ final class Theme {
         String q = tidy(query);
         String[] words = q.split("\\s+");
         if (words.length == 0) return false;
+        if (words.length == 1 && words[0].matches("\\d{4}")) return false;   // "1917", "2012": films first
         String last = words[words.length - 1];
         if (words.length > 1 && (MOVIE_WORDS.contains(last) || last.equals("shows") || last.equals("series"))) return true;
-        for (String w : words) if (!GENRES.containsKey(w) && !FILLER.contains(w) && !CERTS.containsKey(w) && !AT_MOST.contains(w)) return false;
+        for (String w : words) if (!GENRES.containsKey(w) && !FILLER.contains(w) && !CERTS.containsKey(w) && !AT_MOST.contains(w) && years(w) == null) return false;
         return true;
     }
 
@@ -108,6 +133,7 @@ final class Theme {
         String q = tidy(query);
         boolean movies = false, shows = false, atMost = false;
         String cert = null;
+        int[] span = null;
         List<int[]> genres = new ArrayList<>();
         StringBuilder rest = new StringBuilder();
         for (String w : q.trim().split("\\s+")) {
@@ -118,6 +144,8 @@ final class Theme {
             if (ids != null) { genres.add(ids); continue; }
             if (CERTS.containsKey(w)) { cert = CERTS.get(w); continue; }
             if (AT_MOST.contains(w)) { atMost = true; continue; }
+            int[] y = years(w);
+            if (y != null) { span = y; continue; }
             rest.append(rest.length() > 0 ? " " : "").append(w);
         }
         // TMDB filters shows by genre and keyword but not by classification: a rating means films, unless shows were asked.
@@ -129,7 +157,7 @@ final class Theme {
                 if (keyword == null) keyword = tmdb.keywordId(rest.toString());
                 if (keyword == null) return new ArrayList<>();   // words we can't place: not a theme
             }
-            if (keyword == null && genres.isEmpty() && cert == null) return new ArrayList<>();
+            if (keyword == null && genres.isEmpty() && cert == null && span == null) return new ArrayList<>();
             List<Services.Service> services = Services.usable(true);
             ExecutorService pool = Executors.newFixedThreadPool(6);
             List<Future<List<Item>>> pages = new ArrayList<>();
@@ -148,6 +176,13 @@ final class Theme {
                 p.put("vote_count.gte", tv ? "20" : "50");
                 if (ids.length() > 0) p.put("with_genres", ids.toString());
                 if (keyword != null) p.put("with_keywords", keyword);
+                if (span != null) {
+                    String from = tv ? "first_air_date.gte" : "primary_release_date.gte";
+                    String to = tv ? "first_air_date.lte" : "primary_release_date.lte";
+                    p.put(from, span[0] + "-01-01");
+                    p.put(to, span[1] + "-12-31");
+                    p.put("sort_by", "vote_count.desc");   // an era's best-known, not whatever is trending from it
+                }
                 if (cert != null && !tv) {
                     p.put("certification_country", "AU");
                     p.put(atMost ? "certification.lte" : "certification", cert);
@@ -169,7 +204,7 @@ final class Theme {
             pool.shutdownNow();
             all.sort((a, b) -> Double.compare(b.popularity, a.popularity));
             if (all.size() > MAX) all = new ArrayList<>(all.subList(0, MAX));
-            Log.i(TAG, "theme \"" + query + "\": genres=" + genres.size() + " keyword=" + keyword + " cert=" + cert + " -> " + all.size());
+            Log.i(TAG, "theme \"" + query + "\": genres=" + genres.size() + " keyword=" + keyword + " cert=" + cert + (span != null ? " years=" + span[0] + "-" + span[1] : "") + " -> " + all.size());
             return all;
         } catch (IOException | JSONException e) {
             Log.w(TAG, "theme search failed: " + e);

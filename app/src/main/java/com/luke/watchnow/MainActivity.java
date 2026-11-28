@@ -140,20 +140,18 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     // ---- voice search ---------------------------------------------------------------------------
 
     /**
-     * Search Again: the same listener as the remote's mic button. Google's assistant opens, and VoiceWatcher hands
-     * what was said back to this search. Without VoiceWatcher, Google's plain speech recogniser instead.
+     * Search Again. With VoiceWatcher on, the remote's own mic button is the way in: the remote only streams sound
+     * while that button is held, and an app asking for Assistant gets the TV's built-in mic instead, which is switched
+     * off. So the screen asks for the button. Without VoiceWatcher, Google's speech recogniser listens.
      */
     private void searchAgain() {
         String on = android.provider.Settings.Secure.getString(getContentResolver(),
                 android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (on != null && on.contains("com.luke.watchnow/.VoiceWatcher")) {
-            try {
-                startActivity(new Intent(Intent.ACTION_ASSIST).setPackage("com.google.android.katniss")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                return;
-            } catch (ActivityNotFoundException | SecurityException e) {
-                Log.w(TAG, "assistant unavailable: " + e);
-            }
+            showState(getString(R.string.speak_title), getString(R.string.speak_hint), false, true);
+            searchAgain.setVisibility(View.GONE);
+            browse.requestFocus();
+            return;
         }
         listen();
     }
@@ -387,6 +385,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             stateBox.setVisibility(View.VISIBLE);
             stateBox.animate().alpha(1f).setDuration(200).start();
         }
+        searchAgain.setVisibility(View.VISIBLE);
         if (buttons) searchAgain.requestFocus();
         findViewById(R.id.stateBg).setVisibility(searchMode ? View.VISIBLE : View.GONE);
         stateBox.announceForAccessibility(hint == null ? title : title + ". " + hint);
