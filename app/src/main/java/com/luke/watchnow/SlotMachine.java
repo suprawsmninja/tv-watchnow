@@ -56,7 +56,7 @@ final class SlotMachine {
         if (films.isEmpty()) return;
         dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
         Window w = dialog.getWindow();
-        if (w != null) w.setBackgroundDrawable(new ColorDrawable(0xE6000000));
+        if (w != null) w.setBackgroundDrawable(new ColorDrawable(0xFF060608));
 
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -71,9 +71,10 @@ final class SlotMachine {
         // The reel: one window onto the film strip, in a gold arcade frame.
         FrameLayout frame = new FrameLayout(activity);
         GradientDrawable gold = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFD54F, 0xFFFF8F00});
-        gold.setCornerRadius(px(26));
+        gold.setCornerRadius(px(22));
         frame.setBackground(gold);
-        frame.setPadding(px(10), px(10), px(10), px(10));
+        frame.setPadding(px(5), px(5), px(5), px(5));
+        frame.setElevation(px(18));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(px(520), px(298));
         flp.topMargin = px(20);
         col.addView(frame, flp);
@@ -93,31 +94,37 @@ final class SlotMachine {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = px(22);
         col.addView(title, tlp);
-        hint = text(18, 0xB3FFFFFF);
+        hint = text(19, 0xB3FFFFFF);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = px(8);
+        hlp.topMargin = px(6);
         col.addView(hint, hlp);
+
+        // Landed: the film's details, then Play (focused) and Spin Again, as the empty-search screen offers its two.
+        buttons = new LinearLayout(activity);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setVisibility(View.INVISIBLE);
+        play = pill();
+        again = pill();
+        again.setText("Spin Again");
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.setMarginStart(px(16));
+        buttons.addView(play);
+        buttons.addView(again, alp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = px(22);
+        col.addView(buttons, blp);
+        play.setOnClickListener(v -> {
+            if (picked == null) return;
+            dialog.dismiss();
+            onPick.accept(picked);
+        });
+        again.setOnClickListener(v -> spin());
 
         dialog.setContentView(col);
         dialog.setOnKeyListener((d, keyCode, event) -> {
-            if (event.getAction() != KeyEvent.ACTION_UP) return keyCode != KeyEvent.KEYCODE_BACK;
-            switch (keyCode) {
-                case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:
-                    if (!spinning && picked != null) {
-                        dialog.dismiss();
-                        onPick.accept(picked);
-                    }
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT:
-                case KeyEvent.KEYCODE_DPAD_RIGHT:
-                case KeyEvent.KEYCODE_DPAD_UP:
-                case KeyEvent.KEYCODE_DPAD_DOWN:
-                    if (!spinning) spin();
-                    return true;
-                default:
-                    return false;
-            }
+            if (keyCode == KeyEvent.KEYCODE_BACK) return false;
+            // While the reel turns, the remote does nothing; once it lands, the two buttons take focus as usual.
+            return spinning;
         });
         dialog.setOnDismissListener(d -> main.removeCallbacksAndMessages(null));
         dialog.show();
@@ -130,6 +137,16 @@ final class SlotMachine {
         spinning = true;
         picked = null;
         hint.setText("");
+        buttons.setVisibility(View.INVISIBLE);
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            // Animations off: no flashing reel, straight to tonight's film.
+            at = (at + 1 + random.nextInt(films.size())) % films.size();
+            Item it = films.get(at);
+            images.load(it.image, px(520), reel);
+            title.setText(it.title);
+            land(it);
+            return;
+        }
         int steps = 18 + random.nextInt(films.size() + 4);
         step(steps, 45);
     }
@@ -157,8 +174,28 @@ final class SlotMachine {
         reel.setScaleX(1.08f);
         reel.setScaleY(1.08f);
         reel.animate().scaleX(1f).scaleY(1f).setDuration(380).start();
-        String where = it.service != null ? " on " + it.service.name : "";
-        hint.setText("OK to watch" + where + "   ·   ◀ ▶ spin again");
+        hint.setText(Text.dots(it.service != null ? it.service.name + " · " + it.subtitle : it.subtitle));
+        play.setText(it.service != null ? "▶  Play on " + it.service.name : "▶  Play");
+        buttons.setVisibility(View.VISIBLE);
+        play.requestFocus();
+    }
+
+    private LinearLayout buttons;
+    private TextView play, again;
+
+    /** The app's glass pill: frosted at rest, white when focused. */
+    private TextView pill() {
+        TextView t = new TextView(activity);
+        t.setBackgroundResource(R.drawable.pill_bg);
+        t.setTextColor(activity.getColorStateList(R.color.pill_text));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        t.setTypeface(Fonts.get(activity, R.font.outfit_medium));
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(px(200));
+        t.setPadding(px(28), px(12), px(28), px(12));
+        t.setFocusable(true);
+        t.setClickable(true);
+        return t;
     }
 
     private TextView text(int sp, int color) {

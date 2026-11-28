@@ -135,7 +135,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         Feed.Row row = rows.get(position);
         h.header.setText(row.title);
         // Every row's cards line up with the Top 10 cards, which sit just right of their rank numbers.
-        h.list.setPaddingRelative(row.ranked ? px(56) - firstRankOffset() : px(56), h.list.getPaddingTop(),
+        h.list.setTag(row.ranked);
+        h.list.setPaddingRelative(px(56), h.list.getPaddingTop(),
                 h.list.getPaddingEnd(), h.list.getPaddingBottom());
         h.list.setAdapter(new CardAdapter(row, position));
     }
@@ -148,7 +149,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             android.text.TextPaint p = new android.text.TextPaint();
             p.setTypeface(Fonts.get(ctx, R.font.outfit_bold));
             p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 84, ctx.getResources().getDisplayMetrics()));
-            rankOffset = Math.max(0, Math.round(p.measureText("1")) - px(14));
+            rankOffset = Math.max(0, Math.round(p.measureText("1")) - px(RANK_TUCK));
         }
         return rankOffset;
     }
@@ -211,9 +212,9 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             h.title.setVisibility(cover ? View.INVISIBLE : View.VISIBLE);
             if (it.shuffle) {
                 h.title.setText(it.title);
-                h.shuffleLabel.setText("🎰\nSurprise\nMe");
+                h.shuffleLabel.setText("Surprise\nMe");
             } else if (cover) {
-                h.title.setText(Text.dots(it.service == null ? it.subtitle : it.service.name + " · " + it.subtitle));
+                h.title.setText(caption(it));
                 h.wideTitle.setText(it.title);
                 images.load(it.poster, px(POSTER_W), h.image);
             } else if (!it.shuffle) {
@@ -250,10 +251,10 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 }
                 if (h.cover) {
                     growTo(h, focused ? WIDE_W : POSTER_W);
-                    h.title.setVisibility(focused ? View.VISIBLE : View.INVISIBLE);
+                    h.title.setVisibility(focused && !it.shuffle ? View.VISIBLE : View.INVISIBLE);
                     h.title.setTextColor(0xE6FFFFFF);
                     if (it.shuffle) {
-                        h.shuffleLabel.setText(focused ? "🎰  Surprise Me" : "🎰\nSurprise\nMe");
+                        h.shuffleLabel.setText(focused ? "Surprise Me" : "Surprise\nMe");
                     } else {
                         h.wideTitle.setVisibility(focused ? View.VISIBLE : View.GONE);
                         images.load(focused ? it.image : it.poster, px(focused ? WIDE_W : POSTER_W), h.image, true);
@@ -300,6 +301,19 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         });
     }
 
+    /**
+     * The line under a focused card says what OK will do: "Play on Netflix" when it opens the title itself,
+     * "Opens Prime Video" when that app can only be opened at its home. Then the year and one genre.
+     */
+    private static String caption(Item it) {
+        String sub = it.subtitle == null ? "" : it.subtitle;
+        int comma = sub.indexOf(',');
+        if (comma > 0) sub = sub.substring(0, comma);   // one genre: two run out of room on a 10-foot line
+        if (it.service == null) return Text.dots(sub);
+        String lead = it.link != null ? "▶  Play on " + it.service.name : "Opens " + it.service.name;
+        return Text.dots(sub.isEmpty() ? lead : lead + " · " + sub);
+    }
+
     /** What TalkBack reads for a card: the title, its service and details, and how far through it is. */
     private static String describe(Item it, Feed.Row row) {
         if (it.shuffle) return "Surprise Me. Spins Family Movie Night for one film";
@@ -313,8 +327,9 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     }
 
     /** Where every row's focused picture starts, from the row's left edge. */
-    private int cardX() {
-        return px(56);
+    private int cardX(RecyclerView rv) {
+        // The first thing in each row starts on the 56dp line: the picture, or a Top 10 number with its card after it.
+        return Boolean.TRUE.equals(rv.getTag()) ? px(56) + firstRankOffset() : px(56);
     }
 
     /** The picture's left edge inside its card (past the rank number, if any). */
@@ -325,7 +340,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     }
 
     private void hidePassed(RecyclerView rv) {
-        int edge = cardX() - px(8);
+        int edge = cardX(rv) - px(8);
         for (int i = 0; i < rv.getChildCount(); i++) {
             View c = rv.getChildAt(i);
             float x = c.getX() + c.getWidth();
@@ -337,8 +352,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     private void parkAtStart(CardHolder h) {
         if (!(h.itemView.getParent() instanceof RecyclerView)) return;
         RecyclerView rv = (RecyclerView) h.itemView.getParent();
-        // The picture, not the rank number in front of it, goes to the same place in every row.
-        int dx = h.itemView.getLeft() + frameOffset(h) - cardX();
+        // The picture, not the rank number in front of it, parks at the row's line (cardX).
+        int dx = h.itemView.getLeft() + frameOffset(h) - cardX(rv);
         if (dx != 0) rv.smoothScrollBy(dx, 0);
     }
 
@@ -358,6 +373,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     static final int CARD_W = 220, CARD_H = 124;
     /** Room a Top 10 rank number takes in front of its card, in dp. */
     static final int RANK_ROOM = 34;
+    /** How far a Top 10 number tucks under its card: a little, so even a narrow "1" stays readable. */
+    static final int RANK_TUCK = 4;
     /** Cover cards: poster at rest, wide when focused, the same height either way. */
     static final int COVER_H = 168, POSTER_W = 112, WIDE_W = 299;
 
@@ -411,7 +428,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         rank.setIncludeFontPadding(false);
         rank.setShadowLayer(16, 0, 4, 0x99000000);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.setMarginEnd(-px(14));
+        rlp.setMarginEnd(-px(RANK_TUCK));
         rlp.bottomMargin = px(18);
         outer.addView(rank, rlp);
 
@@ -462,13 +479,17 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         frame.addView(wideTitle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         TextView shuffleLabel = new TextView(ctx);
-        shuffleLabel.setText("🎰  Surprise Me");
+        shuffleLabel.setText("Surprise Me");
+        // A shuffle mark above the words, drawn like the app's other glyphs rather than an emoji.
+        shuffleLabel.setCompoundDrawablesWithIntrinsicBounds(null, ctx.getDrawable(R.drawable.ic_shuffle), null, null);
+        shuffleLabel.setCompoundDrawablePadding(px(8));
+        shuffleLabel.setLineSpacing(0, 1.05f);
         shuffleLabel.setTextColor(0xFFFFFFFF);
         shuffleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         shuffleLabel.setTypeface(Fonts.get(ctx, R.font.outfit_semibold));
         shuffleLabel.setGravity(Gravity.CENTER);
         shuffleLabel.setVisibility(View.GONE);
-        frame.addView(shuffleLabel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(shuffleLabel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         FrameLayout track = new FrameLayout(ctx);
         track.setBackgroundColor(0x66FFFFFF);

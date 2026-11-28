@@ -270,6 +270,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             if ((it.overview == null || it.overview.isEmpty())) it.overview = cache.getString(key + "#o", "");
             // A miss is remembered for a day only: TMDB may simply have been unreachable.
             if ("".equals(url) && now - cache.getLong(key + "#t", 0) > 24 * 3600_000L) url = null;
+            if (url != null && !url.isEmpty() && !cache.contains(key + "#o")) url = null;   // cached before overviews were kept
             if (url == null && tmdb.hasKey()) {
                 try {
                     url = "";
@@ -308,7 +309,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             for (Item it : r.items) if (!ratings.hidden(it)) items.add(it);
             if (items.isEmpty()) continue;
             if (r.ranked) for (int i = 0; i < items.size(); i++) items.get(i).rank = i + 1;   // no gap where one was hidden
-            if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile());
+            if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile(items));
             rows.add(new Feed.Row(r.title, items, r.ranked));
         }
         if (sameRows(rows, adapter.rows())) return;
@@ -484,8 +485,9 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             heroService.setPadding(0, 0, 0, 0);
         }
         String uri = it.backdrop != null && !it.backdrop.isEmpty() ? it.backdrop : it.image;
-        if (uri == null || uri.equals(heroUri)) return;
-        heroUri = uri;
+        // A softened picture is a different hero from the same picture shown sharp.
+        if (uri == null || (it.softHero ? uri + "#soft" : uri).equals(heroUri)) return;
+        heroUri = it.softHero ? uri + "#soft" : uri;
         ImageView next = heroAShown ? heroB : heroA;
         ImageView prev = heroAShown ? heroA : heroB;
         heroAShown = !heroAShown;
@@ -503,12 +505,15 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
     // ---- ratings and the slot machine -----------------------------------------------------------
 
-    private static Item shuffleTile() {
+    private static Item shuffleTile(List<Item> films) {
         Item it = new Item();
         it.shuffle = true;
-        it.title = "Can't decide? Spin for a film";
-        it.subtitle = "Surprise Me";
-        it.overview = "A fruit machine spins through Family Movie Night and lands on one film for tonight.";
+        it.title = "Can’t decide?";
+        it.subtitle = "Family Movie Night · " + films.size() + " films";
+        it.overview = "Spin the fruit machine and it lands on one of them for tonight.";
+        // Behind it: the row's first film, softened, since the tile is about the whole row rather than one title.
+        for (Item f : films) if (f.backdrop != null && !f.backdrop.isEmpty()) { it.backdrop = f.backdrop; break; }
+        it.softHero = true;
         return it;
     }
 
@@ -589,7 +594,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             Toast.makeText(this, getString(R.string.not_installed, name), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (it.intentUri == null) Toast.makeText(this, getString(R.string.opening, name, it.title), Toast.LENGTH_LONG).show();
+        if (it.intentUri == null) Toast.makeText(this, getString(R.string.opening, name, it.title), Toast.LENGTH_SHORT).show();
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 

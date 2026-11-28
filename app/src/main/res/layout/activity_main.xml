@@ -28,9 +28,10 @@
     <LinearLayout
         android:id="@+id/heroText"
         android:layout_width="520dp"
-        android:layout_height="wrap_content"
+        android:layout_height="196dp"
         android:layout_marginStart="56dp"
-        android:layout_marginTop="44dp"
+        android:layout_marginTop="40dp"
+        android:gravity="bottom"
         android:orientation="vertical">
 
         <!-- The service's wordmark (ServiceLogos); the text label below when there is none. -->
