@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant on the home network is plain http; everything else stays https only. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">homeassistant.localdomain</domain>
+        <domain includeSubdomains="false">homeassistant.local</domain>
+    </domain-config>
+</network-security-config>

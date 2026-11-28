@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// The TMDB key lives in secrets.properties (gitignored): tmdb.key=<v3 api key>
+// The TMDB key and Home Assistant token live in secrets.properties (gitignored): tmdb.key=<v3 api key>
 def secrets = new Properties()
 def secretsFile = rootProject.file('secrets.properties')
 if (secretsFile.exists()) secretsFile.withInputStream { secrets.load(it) }
@@ -18,6 +18,9 @@ android {
         versionCode 1
         versionName '0.1'
         buildConfigField 'String', 'TMDB_KEY', '"' + secrets.getProperty('tmdb.key', '') + '"'
+        // Home Assistant holds the shared Watch List: ha.url=http://…:8123, ha.token=<long-lived token>
+        buildConfigField 'String', 'HA_URL', '"' + secrets.getProperty('ha.url', '') + '"'
+        buildConfigField 'String', 'HA_TOKEN', '"' + secrets.getProperty('ha.token', '') + '"'
     }
 
     buildFeatures {

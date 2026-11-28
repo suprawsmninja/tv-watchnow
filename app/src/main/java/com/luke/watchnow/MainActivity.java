@@ -103,7 +103,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
         images = new Images(this);
         ratings = new Ratings(this);
-        watchList = new WatchList(this);
+        watchList = WatchList.get(this);
         tmdb = new Tmdb(BuildConfig.TMDB_KEY);
         adapter = new RowsAdapter(this, images, this);
         rowsView.setLayoutManager(new RowsLayoutManager(this));
@@ -301,6 +301,11 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             ServiceLogos.ensure(app, BuildConfig.TMDB_KEY);
             List<Feed.Row> cached = Feed.load(app);
             main.post(() -> show(cw, cached));
+            // The shared Watch List, from Home Assistant: something may have been added on the other TV or a phone.
+            if (watchList.sync(tmdb)) main.post(() -> {
+                if (adapter.getItemCount() > 0) refreshRows(null);
+                else show(cw, cached);
+            });
             if (!Feed.cacheFresh(app) || cached.isEmpty()) {
                 List<Feed.Row> online = Feed.buildOnline(app, tmdb);
                 if (!online.isEmpty()) main.post(() -> show(cw, online));
@@ -403,10 +408,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private void refreshRows(Item card) {
         if (searchMode || lastCw == null) return;
         List<Feed.Row> before = adapter.rows();
+        // A change from elsewhere (the other TV, a phone) must not pull focus out of a menu.
+        boolean refocus = card != null || rowsView.hasFocus();
+        int was = adapter.rememberedCard(focusedRow);
         String rowTitle = focusedRow >= 0 && focusedRow < before.size() ? before.get(focusedRow).title : null;
         List<Feed.Row> rows = buildRows(lastCw, lastOnline);
         adapter.setRows(rows);
-        int row = Math.max(0, Math.min(focusedRow, rows.size() - 1)), pos = 0;   // its row gone: the one now in its place
+        int row = Math.max(0, Math.min(focusedRow, rows.size() - 1)), pos = -1;   // its row gone: the one now in its place
         for (int i = 0; i < rows.size(); i++) {
             if (!rows.get(i).title.equals(rowTitle)) continue;
             row = i;
@@ -414,9 +422,11 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             break;
         }
         if (rows.isEmpty()) return;
+        if (pos < 0) pos = Math.min(was, rows.get(row).items.size() - 1);   // the card itself has gone: its neighbour
         int r = row, p = pos;
-        focusedRow = r;
         adapter.remember(rows.get(r).title, p);
+        if (!refocus) return;
+        focusedRow = r;
         rowsView.scrollToPosition(r);
         rowsView.post(() -> {
             RecyclerView.ViewHolder h = rowsView.findViewHolderForAdapterPosition(r);
@@ -743,7 +753,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                         return;
                     }
                     if (act == LIST) {
-                        if (saved) watchList.remove(it);
+                        if (saved) watchList.remove(it, false);
                         else watchList.add(it);
                         refreshRows(it);
                         note(saved ? "Removed from your Watch List" : "Added to your Watch List");
@@ -753,7 +763,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                     if (act == LIKE) ratings.setMark(it, mark == Ratings.Mark.LIKED ? Ratings.Mark.NONE : Ratings.Mark.LIKED);
                     if (act == DISLIKE) ratings.setMark(it, mark == Ratings.Mark.DISLIKED ? Ratings.Mark.NONE : Ratings.Mark.DISLIKED);
                     // Watched is done with: it leaves the Watch List too.
-                    if (act == WATCHED && !watched && saved) watchList.remove(it);
+                    if (act == WATCHED && !watched && saved) watchList.remove(it, true);
                     if (ratings.hidden(it)) removeEverywhere(it);
                     else if (act == WATCHED) refreshRows(it);   // undone: back in the Watch List row too
                     // A thumbs-up changes Family Movie Night: rebuild it next time Watch Now opens.
