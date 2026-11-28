@@ -518,7 +518,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         if (logo == null && (it.service != null || it.shuffle)) {
             // No wordmark for this service: its name in tracked capitals, the same weight a logo would have.
             // Surprise Me has no service: its row's name sits where the logo would.
-            heroService.setText(it.shuffle ? "FAMILY MOVIE NIGHT" : it.service.name);
+            heroService.setText(it.shuffle ? "SURPRISE ME" : it.service.name);
             heroService.setBackground(null);
             heroService.setPadding(0, 0, 0, 0);
         }
@@ -547,7 +547,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         Item it = new Item();
         it.shuffle = true;
         it.title = "Can’t decide?";
-        it.subtitle = films.size() + " films · one spin";   // the row's name is the eyebrow above
+        it.subtitle = "Family Movie Night  ·  " + films.size() + " films";
         it.overview = "Spin the fruit machine and it lands on one of them for tonight.";
         // Behind it: the row's first film, softened, since the tile is about the whole row rather than one title.
         for (Item f : films) if (f.backdrop != null && !f.backdrop.isEmpty()) { it.backdrop = f.backdrop; break; }

@@ -20,7 +20,7 @@
     <!-- At rest a faint hairline, so a near-black poster still has an edge on a dark backdrop. -->
     <item>
         <shape android:shape="rectangle">
-            <stroke android:width="1dp" android:color="#24FFFFFF" />
+            <stroke android:width="1dp" android:color="#29FFFFFF" />
             <corners android:radius="12dp" />
         </shape>
     </item>

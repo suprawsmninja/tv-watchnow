@@ -18,7 +18,7 @@ public final class Ring extends View {
         float w = 3.5f * ctx.getResources().getDisplayMetrics().density;
         track.setStyle(Paint.Style.STROKE);
         track.setStrokeWidth(w);
-        track.setColor(0x33FFFFFF);
+        track.setColor(0x40FFFFFF);
         arc.setStyle(Paint.Style.STROKE);
         arc.setStrokeWidth(w);
         arc.setStrokeCap(Paint.Cap.ROUND);

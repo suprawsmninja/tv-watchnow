@@ -47,7 +47,10 @@ final class SlotMachine {
     SlotMachine(Activity activity, Images images, List<Item> films, Consumer<Item> onPick) {
         this.activity = activity;
         this.images = images;
-        this.films = new ArrayList<>(films);
+        // Spin over the films OK can start straight away, when there are enough of them for a good spin.
+        List<Item> linked = new ArrayList<>();
+        for (Item f : films) if (f.link != null) linked.add(f);
+        this.films = linked.size() >= 6 ? linked : new ArrayList<>(films);
         this.onPick = onPick;
         this.dp = activity.getResources().getDisplayMetrics().density;
     }
@@ -63,7 +66,7 @@ final class SlotMachine {
         col.setGravity(Gravity.CENTER);
         // The stack is about 450dp of the screen's 540, centred: 45dp clear of the top and bottom edges.
 
-        TextView heading = text(18, 0xB3FFFFFF);
+        TextView heading = text(18, 0xD9FFFFFF);
         heading.setText("FAMILY MOVIE NIGHT");
         heading.setTypeface(Fonts.get(activity, R.font.outfit_semibold));
         heading.setLetterSpacing(0.14f);
@@ -124,7 +127,17 @@ final class SlotMachine {
         });
         again.setOnClickListener(v -> spin());
 
-        dialog.setContentView(col);
+        // Behind it all: the film it lands on, blurred and dim, so the screen has the colour of tonight's pick.
+        FrameLayout root = new FrameLayout(activity);
+        glow = new ImageView(activity);
+        glow.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        glow.setAlpha(0f);
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            glow.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(90f, 90f, android.graphics.Shader.TileMode.CLAMP));
+        }
+        root.addView(glow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setContentView(root);
         dialog.setOnKeyListener((d, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK) return false;
             // While the reel turns, the remote does nothing; once it lands, the two buttons take focus as usual.
@@ -142,6 +155,7 @@ final class SlotMachine {
         picked = null;
         // While it turns, a quiet line says so: the remote is resting, not ignored.
         hint.setText("Spinning…");
+        if (glow != null) glow.animate().alpha(0f).setDuration(250).start();
         buttons.animate().cancel();
         buttons.setAlpha(0f);
         buttons.setVisibility(View.INVISIBLE);
@@ -184,7 +198,12 @@ final class SlotMachine {
         reel.setScaleY(1.08f);
         reel.animate().scaleX(1f).scaleY(1f).setDuration(380).start();
         hint.setText(Text.dots(it.service != null ? it.service.name + " · " + it.subtitle : it.subtitle));
-        play.setText(it.service != null ? "▶  Play on " + it.service.name : "▶  Play");
+        // The same promise as the row's caption: Play only when OK opens the film itself.
+        play.setText(it.service == null ? "▶  Play" : it.link != null ? "▶  Play on " + it.service.name : "↗  Open " + it.service.name);
+        images.load(it.backdrop != null ? it.backdrop : it.image, px(480), glow);
+        glow.animate().cancel();
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) glow.animate().alpha(0.3f).setDuration(500).start();
+        else glow.setAlpha(0.3f);
         buttons.setVisibility(View.VISIBLE);
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) buttons.animate().alpha(1f).setDuration(220).start();
         else buttons.setAlpha(1f);
@@ -192,6 +211,7 @@ final class SlotMachine {
     }
 
     private static final int REEL_W = 432, REEL_H = 243;
+    private ImageView glow;
     private LinearLayout buttons;
     private TextView play, again;
 

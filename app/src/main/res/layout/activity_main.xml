@@ -111,9 +111,8 @@
         android:visibility="gone" />
 
     <View
-        android:layout_width="640dp"
-        android:layout_height="360dp"
-        android:layout_gravity="top|end"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:background="@drawable/corner_shade" />
 
     <TextView

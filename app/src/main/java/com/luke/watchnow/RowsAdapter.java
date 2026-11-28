@@ -326,10 +326,12 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     static String caption(Item it) {
         String sub = it.subtitle == null ? "" : it.subtitle;
         if (it.pkg != null) {
-            // Watch Next: the app opens straight at the episode, so OK resumes it.
-            Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
-            String lead = (it.progress > 0f ? "▶  Resume" : "▶  Play") + (svc != null ? " on " + svc.name : "");
-            return lead;   // the episode is in the hero just above; the card is too narrow for both
+            // Watch Next: the app opens straight at the episode. One verb per state across the row, then the episode;
+            // the service is the logo in the hero just above.
+            java.util.regex.Matcher ep = java.util.regex.Pattern.compile("^S(\\d+) · E(\\d+)").matcher(sub);
+            String at = ep.find() ? "S" + ep.group(1) + " E" + ep.group(2) : "";
+            String verb = it.progress > 0f ? "▶  Resume" : at.isEmpty() ? "▶  Play" : "▶  Play Next";
+            return at.isEmpty() ? verb : verb + "  ·  " + at;
         }
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(19|20)\\d\\d\\b").matcher(sub);
         String year = m.find() ? m.group() : "";
