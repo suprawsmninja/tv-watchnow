@@ -68,8 +68,10 @@ final class Feed {
         List<Services.Service> all = Services.usable(true);
         ExecutorService pool = Executors.newFixedThreadPool(6);
         try {
-            Future<List<Item>> topTv = pool.submit(() -> merged(tmdb, subs, true, Map.of("sort_by", "popularity.desc")));
-            Future<List<Item>> topMovies = pool.submit(() -> merged(tmdb, subs, false, Map.of("sort_by", "popularity.desc")));
+            // Top 10: what people are watching this week, kept to what's streaming here (not the catalogue's all-time
+            // popular, which is mostly old). Topped up from the catalogue only if the week has too few here.
+            Future<List<Item>> topTv = pool.submit(() -> thisWeek(tmdb, subs, true));
+            Future<List<Item>> topMovies = pool.submit(() -> thisWeek(tmdb, subs, false));
             Future<List<Item>> netflix = pool.submit(() -> netflixTop10(tmdb));
             Future<List<Item>> newMovies = pool.submit(() -> merged(tmdb, all, false, Map.of(
                     "sort_by", "popularity.desc", "primary_release_date.gte", Tmdb.daysAgo(120),
@@ -100,8 +102,8 @@ final class Feed {
             });
 
             // Each row on its own: one feed timing out must not take the rows after it down with it.
-            add(rows, "Top 10 Shows", rank(safe(topTv), 10), true);
-            add(rows, "Top 10 Movies", rank(safe(topMovies), 10), true);
+            add(rows, "Top 10 Shows This Week", rank(safe(topTv), 10), true);
+            add(rows, "Top 10 Movies This Week", rank(safe(topMovies), 10), true);
             add(rows, "Top 10 on Netflix in Australia", safe(netflix), true);
             List<Item> fresh = new ArrayList<>(safe(newTv));
             fresh.addAll(safe(newMovies));
@@ -177,6 +179,51 @@ final class Feed {
     }
 
     /** One discover call per service, merged by popularity, each title once. */
+    /** This week's trending titles (first three pages, in order) that stream on one of these services. */
+    private static List<Item> thisWeek(Tmdb tmdb, List<Services.Service> services, boolean tv) {
+        List<Item> trending = new ArrayList<>();
+        try {
+            for (int page = 1; page <= 3; page++) trending.addAll(tmdb.trending(tv, page));
+        } catch (IOException | JSONException e) {
+            Log.w(TAG, "trending failed", e);
+        }
+        trending = dedupe(trending);
+        ExecutorService lookups = Executors.newFixedThreadPool(8);
+        List<Future<Services.Service>> on = new ArrayList<>();
+        for (Item it : trending) on.add(lookups.submit(() -> tmdb.streamingOn(tv, it.tmdbId, services)));
+        List<Item> out = new ArrayList<>();
+        try {
+            for (int i = 0; i < trending.size() && out.size() < 10; i++) {
+                try {
+                    Services.Service s = on.get(i).get(15, java.util.concurrent.TimeUnit.SECONDS);
+                    if (s == null) continue;
+                    trending.get(i).service = s;
+                    out.add(trending.get(i));
+                } catch (Exception e) {
+                    Log.d(TAG, "providers failed for " + trending.get(i).title + ": " + e);
+                }
+            }
+        } finally {
+            lookups.shutdownNow();
+        }
+        if (out.size() < 10) {
+            Set<String> have = new HashSet<>();
+            for (Item it : out) have.add(it.key());
+            for (Item it : merged(tmdb, services, tv, Map.of("sort_by", "popularity.desc"))) {
+                if (out.size() >= 10) break;
+                if (have.add(it.key())) out.add(it);
+            }
+        }
+        Log.i(TAG, "top 10 " + (tv ? "shows" : "movies") + " this week: " + out.size() + " (" + trending.size() + " trending): " + titles(out));
+        return out;
+    }
+
+    private static String titles(List<Item> items) {
+        StringBuilder b = new StringBuilder();
+        for (Item it : items) b.append(b.length() > 0 ? ", " : "").append(it.title);
+        return b.toString();
+    }
+
     private static List<Item> merged(Tmdb tmdb, List<Services.Service> services, boolean tv, Map<String, String> params) {
         List<Item> all = new ArrayList<>();
         for (Services.Service s : services) {
@@ -256,7 +303,7 @@ final class Feed {
     // ---- cache ----------------------------------------------------------------------------------
 
     private static File cacheFile(Context ctx) {
-        return new File(ctx.getFilesDir(), "rows-v4.json");
+        return new File(ctx.getFilesDir(), "rows-v6.json");
     }
 
     private static void save(Context ctx, List<Row> rows) {
@@ -273,7 +320,7 @@ final class Feed {
                 }
                 arr.put(o.put("items", items));
             }
-            File tmp = new File(ctx.getFilesDir(), "rows-v4.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "rows-v6.json.tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             }

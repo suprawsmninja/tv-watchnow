@@ -66,6 +66,18 @@ final class Tmdb {
         Log.d(TAG, "TMDB AU providers not used: " + unmatched);
     }
 
+    /** One page of what's trending this week, worldwide, in TMDB's order. */
+    List<Item> trending(boolean tv, int page) throws IOException, JSONException {
+        JSONArray results = get("/trending/" + (tv ? "tv" : "movie") + "/week", Map.of("page", String.valueOf(page)))
+                .optJSONArray("results");
+        List<Item> out = new ArrayList<>();
+        for (int i = 0; results != null && i < results.length(); i++) {
+            Item it = fromJson(results.getJSONObject(i), tv);
+            if (it != null) out.add(it);
+        }
+        return out;
+    }
+
     /** One page of /discover for one service; each item is tagged with that service. */
     List<Item> discover(boolean tv, Services.Service s, Map<String, String> extra) throws IOException, JSONException {
         java.util.HashMap<String, String> p = new java.util.HashMap<>(extra);
