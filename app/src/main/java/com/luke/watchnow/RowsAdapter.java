@@ -141,6 +141,20 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         h.list.setAdapter(new CardAdapter(row, position));
     }
 
+    /** Surprise Me: a small glyph and one line at poster width, the full label once it opens out. */
+    private void restShuffle(CardHolder h, boolean focused) {
+        h.shuffleLabel.setText("Surprise Me");
+        h.shuffleLabel.setSingleLine(true);
+        h.shuffleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, focused ? 22 : 15);
+        android.graphics.drawable.Drawable g = ctx.getDrawable(R.drawable.ic_shuffle);
+        if (g != null) {
+            int size = px(focused ? 44 : 36);
+            g.setBounds(0, 0, size, size);
+        }
+        h.shuffleLabel.setCompoundDrawables(null, g, null, null);
+        h.shuffleLabel.setCompoundDrawablePadding(px(focused ? 10 : 8));
+    }
+
     private int rankOffset = -1;
 
     /** How far the "1" card's picture sits from the row's start: so #1's picture, too, lands on the 56dp line. */
@@ -193,6 +207,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             h.rank.setVisibility(row.ranked && it.rank > 0 ? View.VISIBLE : View.GONE);
             h.rank.setText(String.valueOf(it.rank));
             h.title.setText(it.title);
+            // In a ranked row the caption starts on the row's 56dp line, under the number, like every other row.
+            h.title.setTranslationX(row.ranked && it.rank > 0 ? -firstRankOffset() : 0);
             // No badge over the art: the service goes in the line under the selected card, and in the header.
             h.badge.setVisibility(View.GONE);
             if (it.progress >= 0f) {
@@ -212,7 +228,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             h.title.setVisibility(cover ? View.INVISIBLE : View.VISIBLE);
             if (it.shuffle) {
                 h.title.setText(it.title);
-                h.shuffleLabel.setText("Surprise\nMe");
+                restShuffle(h, false);
             } else if (cover) {
                 h.title.setText(caption(it));
                 h.wideTitle.setText(it.title);
@@ -254,7 +270,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                     h.title.setVisibility(focused && !it.shuffle ? View.VISIBLE : View.INVISIBLE);
                     h.title.setTextColor(0xE6FFFFFF);
                     if (it.shuffle) {
-                        h.shuffleLabel.setText(focused ? "Surprise Me" : "Surprise\nMe");
+                        restShuffle(h, focused);
                     } else {
                         h.wideTitle.setVisibility(focused ? View.VISIBLE : View.GONE);
                         images.load(focused ? it.image : it.poster, px(focused ? WIDE_W : POSTER_W), h.image, true);
@@ -265,6 +281,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                     h.frame.setPivotY(h.frame.getHeight());
                     h.frame.animate().scaleX(s).scaleY(s).translationZ(focused ? px(14) : 0).setDuration(160).start();
                     h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
+                    h.title.setText(focused ? caption(it) : it.title);
                 }
                 if (h.cover) h.frame.animate().translationZ(focused ? px(14) : 0).setDuration(160).start();
                 if (focused) listener.onFocused(rowIndex, it);
@@ -302,16 +319,23 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     }
 
     /**
-     * The line under a focused card says what OK will do: "Play on Netflix" when it opens the title itself,
-     * "Opens Prime Video" when that app can only be opened at its home. Then the year and one genre.
+     * The line under a focused card says what OK will do, and little else (the hero above has the rest):
+     * "▶ Play on Netflix" when it opens the title itself, "↗ Open Prime Video" when that app can only be opened at
+     * its home, "▶ Resume on Disney+" for something part-watched. Then the year at most.
      */
-    private static String caption(Item it) {
+    static String caption(Item it) {
         String sub = it.subtitle == null ? "" : it.subtitle;
-        int comma = sub.indexOf(',');
-        if (comma > 0) sub = sub.substring(0, comma);   // one genre: two run out of room on a 10-foot line
-        if (it.service == null) return Text.dots(sub);
-        String lead = it.link != null ? "▶  Play on " + it.service.name : "Opens " + it.service.name;
-        return Text.dots(sub.isEmpty() ? lead : lead + " · " + sub);
+        if (it.pkg != null) {
+            // Watch Next: the app opens straight at the episode, so OK resumes it.
+            Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
+            String lead = (it.progress > 0f ? "▶  Resume" : "▶  Play") + (svc != null ? " on " + svc.name : "");
+            return lead;   // the episode is in the hero just above; the card is too narrow for both
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(19|20)\\d\\d\\b").matcher(sub);
+        String year = m.find() ? m.group() : "";
+        if (it.service == null) return year;
+        String lead = it.link != null ? "▶  Play on " + it.service.name : "↗  Open " + it.service.name;
+        return Text.dots(year.isEmpty() ? lead : lead + " · " + year);
     }
 
     /** What TalkBack reads for a card: the title, its service and details, and how far through it is. */

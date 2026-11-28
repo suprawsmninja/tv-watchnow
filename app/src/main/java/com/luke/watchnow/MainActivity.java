@@ -448,6 +448,43 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         return false;
     }
 
+    /**
+     * The story fits the lines it has and ends cleanly: at the last full sentence that fits, else at the last
+     * whole word with an ellipsis. Never mid-word.
+     */
+    private void fitOverview(String s, int lines) {
+        heroOverview.setText(s);
+        int w = heroOverview.getWidth() > 0 ? heroOverview.getWidth()
+                : Math.round(520 * getResources().getDisplayMetrics().density);
+        w -= heroOverview.getPaddingLeft() + heroOverview.getPaddingRight();
+        if (s.isEmpty() || fits(s, w, lines)) return;
+        String best = null;
+        for (int i = s.length() - 2; i > 20; i--) {
+            char c = s.charAt(i);
+            if ((c == '.' || c == '!' || c == '?') && s.charAt(i + 1) == ' ' && fits(s.substring(0, i + 1), w, lines)) {
+                best = s.substring(0, i + 1);
+                break;
+            }
+        }
+        if (best == null || best.length() < s.length() / 3) {
+            for (int i = s.length() - 1; i > 0; i--) {
+                if (s.charAt(i) != ' ') continue;
+                String cand = s.substring(0, i).replaceAll("[,;:—–-]+$", "") + "…";
+                if (fits(cand, w, lines)) { best = cand; break; }
+            }
+        }
+        if (best != null) heroOverview.setText(best);
+    }
+
+    private boolean fits(String s, int w, int lines) {
+        android.text.StaticLayout l = android.text.StaticLayout.Builder
+                .obtain(s, 0, s.length(), heroOverview.getPaint(), w)
+                .setLineSpacing(heroOverview.getLineSpacingExtra(), heroOverview.getLineSpacingMultiplier())
+                .setIncludePad(heroOverview.getIncludeFontPadding())
+                .build();
+        return l.getLineCount() <= lines;
+    }
+
     private boolean holdHintShown;
 
     /** Hold OK is invisible until someone tells you: a chip says so on the first four visits, then never again. */
@@ -472,15 +509,16 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         // A title that still needs two lines leaves room for one line of story, clear of the first row.
         heroOverview.setMaxLines(oneLine ? 2 : 1);
         heroSub.setText(Text.dots(it.subtitle));
-        heroOverview.setText(trimOverview(it.overview));
+        fitOverview(trimOverview(it.overview), oneLine ? 2 : 1);
         Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
         android.graphics.Bitmap logo = ServiceLogos.get(this, svc);
         heroServiceLogo.setImageBitmap(logo);
         heroServiceLogo.setVisibility(logo != null ? View.VISIBLE : View.GONE);
-        heroService.setVisibility(logo != null ? View.GONE : it.service == null ? View.INVISIBLE : View.VISIBLE);
-        if (logo == null && it.service != null) {
+        heroService.setVisibility(logo != null ? View.GONE : it.service == null && !it.shuffle ? View.INVISIBLE : View.VISIBLE);
+        if (logo == null && (it.service != null || it.shuffle)) {
             // No wordmark for this service: its name in tracked capitals, the same weight a logo would have.
-            heroService.setText(it.service.name);
+            // Surprise Me has no service: its row's name sits where the logo would.
+            heroService.setText(it.shuffle ? "FAMILY MOVIE NIGHT" : it.service.name);
             heroService.setBackground(null);
             heroService.setPadding(0, 0, 0, 0);
         }
@@ -499,7 +537,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             next.setRenderEffect(it.softHero ? android.graphics.RenderEffect.createBlurEffect(60f, 60f,
                     android.graphics.Shader.TileMode.CLAMP) : null);
         }
-        next.animate().alpha(it.softHero ? 0.55f : 1f).setStartDelay(120).setDuration(450).start();
+        next.animate().alpha(it.shuffle ? 0.85f : it.softHero ? 0.55f : 1f).setStartDelay(120).setDuration(450).start();
         prev.animate().alpha(0f).setStartDelay(120).setDuration(450).start();
     }
 
@@ -509,7 +547,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         Item it = new Item();
         it.shuffle = true;
         it.title = "Can’t decide?";
-        it.subtitle = "Family Movie Night · " + films.size() + " films";
+        it.subtitle = films.size() + " films · one spin";   // the row's name is the eyebrow above
         it.overview = "Spin the fruit machine and it lands on one of them for tonight.";
         // Behind it: the row's first film, softened, since the tile is about the whole row rather than one title.
         for (Item f : films) if (f.backdrop != null && !f.backdrop.isEmpty()) { it.backdrop = f.backdrop; break; }
@@ -528,9 +566,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         boolean watched = ratings.watched(it);
         Ratings.Mark mark = ratings.mark(it);
         String[] options = {
-                watched ? "Watched  ✓" : "Mark as Watched",
-                mark == Ratings.Mark.LIKED ? "More Like This  ✓" : "More Like This",
-                mark == Ratings.Mark.DISLIKED ? "Not for Us  ✓" : "Not for Us",
+                // The current choice leads with a tick; choosing it again takes it back.
+                watched ? "✓  Watched · Undo" : "Mark as Watched",
+                mark == Ratings.Mark.LIKED ? "✓  More Like This · Undo" : "More Like This",
+                mark == Ratings.Mark.DISLIKED ? "✓  Not for Us · Undo" : "Not for Us",
         };
         GlassMenu.show(this, it.title, options, which -> {
                     if (which == 0) ratings.setWatched(it, !watched);
@@ -539,8 +578,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                     if (ratings.hidden(it)) removeEverywhere(it);
                     // A thumbs-up changes Family Movie Night: rebuild it next time Watch Now opens.
                     if (which == 1) Feed.invalidate(getApplicationContext());
-                    Toast.makeText(this, which == 1 && ratings.mark(it) == Ratings.Mark.LIKED
-                            ? "Thanks! More like this next time" : "Got it", Toast.LENGTH_SHORT).show();
+                    // Say what just happened, in words TalkBack reads too: the card may have just left the row.
+                    String said;
+                    if (which == 0) said = !watched ? "Marked as watched. It won’t show here again" : "Back in your rows";
+                    else if (which == 1) said = ratings.mark(it) == Ratings.Mark.LIKED ? "More like this next time" : "Got it";
+                    else said = ratings.mark(it) == Ratings.Mark.DISLIKED ? "Not for us. Fewer like this" : "Got it";
+                    Toast.makeText(this, said, Toast.LENGTH_SHORT).show();
+                    rowsView.announceForAccessibility(said);
                 });
     }
 

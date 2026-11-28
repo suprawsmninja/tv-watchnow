@@ -61,6 +61,7 @@ final class SlotMachine {
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
+        // The stack is about 450dp of the screen's 540, centred: 45dp clear of the top and bottom edges.
 
         TextView heading = text(18, 0xB3FFFFFF);
         heading.setText("FAMILY MOVIE NIGHT");
@@ -68,31 +69,34 @@ final class SlotMachine {
         heading.setLetterSpacing(0.14f);
         col.addView(heading);
 
-        // The reel: one window onto the film strip, in a gold arcade frame.
+        // The reel: one 16:9 window onto the film strip, in a gold arcade frame. The picture slides inside a dark
+        // window clipped to the frame, so a drop never shows the gold behind it.
         FrameLayout frame = new FrameLayout(activity);
         GradientDrawable gold = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFD54F, 0xFFFF8F00});
         gold.setCornerRadius(px(22));
         frame.setBackground(gold);
-        frame.setPadding(px(5), px(5), px(5), px(5));
+        frame.setPadding(px(4), px(4), px(4), px(4));
         frame.setElevation(px(18));
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(px(520), px(298));
-        flp.topMargin = px(20);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(px(REEL_W + 8), px(REEL_H + 8));
+        flp.topMargin = px(18);
         col.addView(frame, flp);
-        reel = new ImageView(activity);
-        reel.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        reel.setBackgroundColor(0xFF111111);
-        reel.setOutlineProvider(new ViewOutlineProvider() {
+        FrameLayout window = new FrameLayout(activity);
+        window.setBackgroundColor(0xFF111111);
+        window.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 18 * dp);
             }
         });
-        reel.setClipToOutline(true);
-        frame.addView(reel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        window.setClipToOutline(true);
+        frame.addView(window, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        reel = new ImageView(activity);
+        reel.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        window.addView(reel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        title = text(30, 0xFFFFFFFF);
+        title = text(28, 0xFFFFFFFF);
         title.setTypeface(Fonts.get(activity, R.font.outfit_semibold));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = px(22);
+        tlp.topMargin = px(20);
         col.addView(title, tlp);
         hint = text(19, 0xB3FFFFFF);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -111,7 +115,7 @@ final class SlotMachine {
         buttons.addView(play);
         buttons.addView(again, alp);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = px(22);
+        blp.topMargin = px(20);
         col.addView(buttons, blp);
         play.setOnClickListener(v -> {
             if (picked == null) return;
@@ -132,38 +136,43 @@ final class SlotMachine {
         spin();
     }
 
-    /** About 3 seconds: fast at first, each step a little slower, then a bump as it lands. */
+    /** About 4 seconds: fast at first, slowing to a stop, then a bump as it lands. */
     private void spin() {
         spinning = true;
         picked = null;
-        hint.setText("");
+        // While it turns, a quiet line says so: the remote is resting, not ignored.
+        hint.setText("Spinning…");
+        buttons.animate().cancel();
+        buttons.setAlpha(0f);
         buttons.setVisibility(View.INVISIBLE);
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
             // Animations off: no flashing reel, straight to tonight's film.
             at = (at + 1 + random.nextInt(films.size())) % films.size();
             Item it = films.get(at);
-            images.load(it.image, px(520), reel);
+            images.load(it.image, px(REEL_W), reel);
             title.setText(it.title);
             land(it);
             return;
         }
-        int steps = 18 + random.nextInt(films.size() + 4);
-        step(steps, 45);
+        int steps = 20 + random.nextInt(Math.min(films.size(), 12));
+        step(0, steps);
     }
 
-    private void step(int left, long delay) {
+    /** Step i of n: 40ms apart at first, easing out (cubic) to about half a second for the last few. */
+    private void step(int i, int n) {
         at = (at + 1) % films.size();
         Item it = films.get(at);
-        images.load(it.image, px(520), reel);
+        images.load(it.image, px(REEL_W), reel);
         title.setText(it.title);
+        double t = (double) i / n;
+        long delay = Math.round(40 + 460 * t * t * t);
         reel.setTranslationY(-px(24));
         reel.animate().translationY(0).setDuration(Math.min(delay, 220)).start();
-        if (left <= 0) {
+        if (i >= n) {
             land(it);
             return;
         }
-        long next = left < 6 ? (long) (delay * 1.45) : (long) (delay * 1.07);
-        main.postDelayed(() -> step(left - 1, next), delay);
+        main.postDelayed(() -> step(i + 1, n), delay);
     }
 
     private void land(Item it) {
@@ -177,9 +186,12 @@ final class SlotMachine {
         hint.setText(Text.dots(it.service != null ? it.service.name + " · " + it.subtitle : it.subtitle));
         play.setText(it.service != null ? "▶  Play on " + it.service.name : "▶  Play");
         buttons.setVisibility(View.VISIBLE);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) buttons.animate().alpha(1f).setDuration(220).start();
+        else buttons.setAlpha(1f);
         play.requestFocus();
     }
 
+    private static final int REEL_W = 432, REEL_H = 243;
     private LinearLayout buttons;
     private TextView play, again;
 
