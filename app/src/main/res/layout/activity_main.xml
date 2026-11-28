@@ -148,6 +148,27 @@
         android:alpha="0"
         android:visibility="gone" />
 
+    <!-- What just happened (a rating, an app that isn't there): the hint chip's glass, under the clock, then gone. -->
+    <TextView
+        android:id="@+id/note"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="88dp"
+        android:layout_marginEnd="48dp"
+        android:minHeight="44dp"
+        android:gravity="center_vertical"
+        android:paddingStart="18dp"
+        android:paddingEnd="22dp"
+        android:drawablePadding="10dp"
+        android:background="@drawable/hint_bg"
+        android:textColor="#F2FFFFFF"
+        android:textSize="17sp"
+        android:fontFamily="@font/outfit_medium"
+        android:accessibilityLiveRegion="polite"
+        android:alpha="0"
+        android:visibility="gone" />
+
     <!-- Searching, nothing found, offline: one calm message in the middle, never a dead black screen. -->
     <LinearLayout
         android:id="@+id/stateBox"

@@ -518,7 +518,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         if (logo == null && (it.service != null || it.shuffle)) {
             // No wordmark for this service: its name in tracked capitals, the same weight a logo would have.
             // Surprise Me has no service: its row's name sits where the logo would.
-            heroService.setText(it.shuffle ? "SURPRISE ME" : it.service.name);
+            heroService.setText(it.shuffle ? "TONIGHT’S PICK" : it.service.name);
             heroService.setBackground(null);
             heroService.setPadding(0, 0, 0, 0);
         }
@@ -547,7 +547,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         Item it = new Item();
         it.shuffle = true;
         it.title = "Can’t decide?";
-        it.subtitle = "Family Movie Night  ·  " + films.size() + " films";
+        // The count the machine really spins over: films OK can play straight away, when there are enough of them.
+        int linked = 0;
+        for (Item f : films) if (f.link != null) linked++;
+        it.subtitle = linked >= SlotMachine.MIN_LINKED ? linked + " films ready to play" : "Family Movie Night  ·  " + films.size() + " films";
         it.overview = "Spin the fruit machine and it lands on one of them for tonight.";
         // Behind it: the row's first film, softened, since the tile is about the whole row rather than one title.
         for (Item f : films) if (f.backdrop != null && !f.backdrop.isEmpty()) { it.backdrop = f.backdrop; break; }
@@ -566,12 +569,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         boolean watched = ratings.watched(it);
         Ratings.Mark mark = ratings.mark(it);
         String[] options = {
-                // The current choice leads with a tick; choosing it again takes it back.
-                watched ? "✓  Watched · Undo" : "Mark as Watched",
-                mark == Ratings.Mark.LIKED ? "✓  More Like This · Undo" : "More Like This",
-                mark == Ratings.Mark.DISLIKED ? "✓  Not for Us · Undo" : "Not for Us",
+                                // A choice already made offers to take it back, in words that say what OK will do.
+                watched ? "Undo Watched" : "Mark as Watched",
+                mark == Ratings.Mark.LIKED ? "Undo More Like This" : "More Like This",
+                mark == Ratings.Mark.DISLIKED ? "Undo Not for Us" : "Not for Us",
         };
-        GlassMenu.show(this, it.title, options, which -> {
+        int current = mark == Ratings.Mark.LIKED ? 1 : mark == Ratings.Mark.DISLIKED ? 2 : watched ? 0 : 0;
+        GlassMenu.show(this, it.title, options, current, which -> {
                     if (which == 0) ratings.setWatched(it, !watched);
                     if (which == 1) ratings.setMark(it, mark == Ratings.Mark.LIKED ? Ratings.Mark.NONE : Ratings.Mark.LIKED);
                     if (which == 2) ratings.setMark(it, mark == Ratings.Mark.DISLIKED ? Ratings.Mark.NONE : Ratings.Mark.DISLIKED);
@@ -581,11 +585,36 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                     // Say what just happened, in words TalkBack reads too: the card may have just left the row.
                     String said;
                     if (which == 0) said = !watched ? "Marked as watched. It won’t show here again" : "Back in your rows";
-                    else if (which == 1) said = ratings.mark(it) == Ratings.Mark.LIKED ? "More like this next time" : "Got it";
-                    else said = ratings.mark(it) == Ratings.Mark.DISLIKED ? "Not for us. Fewer like this" : "Got it";
-                    Toast.makeText(this, said, Toast.LENGTH_SHORT).show();
-                    rowsView.announceForAccessibility(said);
+                    else if (which == 1) said = ratings.mark(it) == Ratings.Mark.LIKED ? "More like this next time" : "More Like This undone";
+                    else said = ratings.mark(it) == Ratings.Mark.DISLIKED ? "Not for us. Fewer like this" : "Not for Us undone";
+                    note(said);
                 });
+    }
+
+    /**
+     * A short glass note under the clock, in place of a system toast: fades in, stays 2.5s, fades out. TalkBack reads
+     * it as it appears.
+     */
+    private void note(String text) {
+        View hint = findViewById(R.id.holdHint);
+        hint.animate().cancel();
+        hint.setVisibility(View.GONE);   // one chip at a time in that corner
+        TextView n = findViewById(R.id.note);
+        n.setText(text);
+        android.graphics.drawable.Drawable tick = getDrawable(R.drawable.ic_check);
+        if (tick != null) {
+            int size = Math.round(20 * getResources().getDisplayMetrics().density);
+            tick.setBounds(0, 0, size, size);
+        }
+        n.setCompoundDrawablesRelative(tick, null, null, null);
+        n.animate().cancel();
+        n.setVisibility(View.VISIBLE);
+        n.announceForAccessibility(text);
+        boolean anim = android.animation.ValueAnimator.areAnimatorsEnabled();
+        n.setAlpha(anim ? 0f : 1f);
+        n.animate().alpha(1f).setDuration(anim ? 200 : 0).withEndAction(() ->
+                n.animate().alpha(0f).setStartDelay(2500).setDuration(anim ? 300 : 0).withEndAction(() ->
+                        n.setVisibility(View.GONE)).start()).start();
     }
 
     private void removeEverywhere(Item gone) {
@@ -629,13 +658,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         String pkg = it.pkg != null ? it.pkg : it.service != null ? it.service.pkg : null;
         String name = it.service != null ? it.service.name : pkg;
         if (pkg == null) {
-            Toast.makeText(this, getString(R.string.not_installed, name == null ? it.title : name), Toast.LENGTH_SHORT).show();
+            note(getString(R.string.not_installed, name == null ? it.title : name));
             return;
         }
         Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
         if (i == null) i = getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) {
-            Toast.makeText(this, getString(R.string.not_installed, name), Toast.LENGTH_SHORT).show();
+            note(getString(R.string.not_installed, name));
             return;
         }
         if (it.intentUri == null) Toast.makeText(this, getString(R.string.opening, name, it.title), Toast.LENGTH_SHORT).show();

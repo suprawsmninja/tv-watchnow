@@ -21,6 +21,11 @@ final class GlassMenu {
     private GlassMenu() {}
 
     static void show(Activity activity, String heading, String[] options, IntConsumer onPick) {
+        show(activity, heading, options, 0, onPick);
+    }
+
+    /** focus: the option focused when it opens (the current choice, so OK undoes it in one press). */
+    static void show(Activity activity, String heading, String[] options, int startAt, IntConsumer onPick) {
         float dp = activity.getResources().getDisplayMetrics().density;
         Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
         Window w = dialog.getWindow();
@@ -83,6 +88,6 @@ final class GlassMenu {
             w.setGravity(Gravity.CENTER);
         }
         dialog.show();
-        panel.getChildAt(1).requestFocus();
+        panel.getChildAt(1 + Math.max(0, Math.min(options.length - 1, startAt))).requestFocus();
     }
 }
