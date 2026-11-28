@@ -35,9 +35,10 @@ final class ShelfArt {
     private static volatile boolean running;
 
     static final class Slide {
-        final String title, file, service, logo, meta, pkg;
+        final String title, file, service, logo, meta, pkg, link;
 
-        Slide(String title, String file, String service, String logo, String meta, String pkg) {
+        Slide(String title, String file, String service, String logo, String meta, String pkg, String link) {
+            this.link = link == null || link.isEmpty() ? null : link;
             this.title = title;
             this.file = file;
             this.service = service;
@@ -57,7 +58,7 @@ final class ShelfArt {
     }
 
     private static File index(Context ctx) {
-        return new File(ctx.getFilesDir(), "shelf-v3.json");
+        return new File(ctx.getFilesDir(), "shelf-v4.json");
     }
 
     static boolean stale(Context ctx) {
@@ -140,7 +141,7 @@ final class ShelfArt {
             List<Item> mix = new ArrayList<>();
             for (int i = 0; i < 2; i++) for (List<Item> list : perService) if (list.size() > i) mix.add(list.get(i));
             if (!mix.isEmpty()) out.put(ctx.getPackageName(), slides(ctx, tmdb, mix, keep));
-            File tmp = new File(ctx.getFilesDir(), "shelf-v3.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "shelf-v4.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(out.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -158,6 +159,11 @@ final class ShelfArt {
 
     private static JSONArray slides(Context ctx, Tmdb tmdb, List<Item> items, Set<String> keep) throws JSONException {
         JSONArray arr = new JSONArray();
+        try {
+            Search.addLinks(items);   // the launcher's Watch pill opens the title itself where the app allows it
+        } catch (Exception e) {
+            Log.w(TAG, "shelf links failed: " + e);
+        }
         for (Item it : items) {
             String file = fileName(it);
             keep.add(file);
@@ -166,6 +172,7 @@ final class ShelfArt {
             arr.put(new JSONObject().put("title", it.title).put("file", file)
                     .put("service", it.service == null ? "" : it.service.name)
                     .put("logo", logo == null ? "" : logo).put("meta", it.subtitle)
+                    .put("link", it.link == null ? "" : it.link)
                     .put("pkg", it.service == null || it.service.pkg == null ? "" : it.service.pkg));
         }
         return arr;
@@ -232,7 +239,7 @@ final class ShelfArt {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject s = arr.getJSONObject(i);
                 out.add(new Slide(s.optString("title"), s.optString("file"), s.optString("service"),
-                        s.optString("logo"), s.optString("meta"), s.optString("pkg")));
+                        s.optString("logo"), s.optString("meta"), s.optString("pkg"), s.optString("link")));
             }
         } catch (IOException | JSONException e) {
             Log.w(TAG, "shelf index unreadable", e);

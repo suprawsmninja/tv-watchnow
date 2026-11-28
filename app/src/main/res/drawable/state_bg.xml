@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Searching and nothing-found: a quiet graphite glow, not the art of whatever was on screen before. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:centerX="0.5" android:centerY="0.45" android:gradientRadius="900dp"
+        android:startColor="#FF23262F" android:centerColor="#FF111318" android:endColor="#FF000000" />
+</shape>

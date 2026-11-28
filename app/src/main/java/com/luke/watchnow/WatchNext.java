@@ -67,7 +67,7 @@ final class WatchNext {
                 StringBuilder sub = new StringBuilder();
                 if (season != null) sub.append('S').append(season);
                 if (episode != null) sub.append(sub.length() > 0 ? " · " : "").append('E').append(episode);
-                if (epTitle != null) sub.append(sub.length() > 0 ? "  " : "").append(epTitle);
+                if (epTitle != null) sub.append(sub.length() > 0 ? " · " : "").append(epTitle);
                 int type = iType >= 0 && !c.isNull(iType) ? c.getInt(iType) : 0;
                 if (sub.length() == 0 && type == TvContract.WatchNextPrograms.WATCH_NEXT_TYPE_NEW) sub.append("New");
                 it.subtitle = sub.toString();

@@ -102,6 +102,19 @@
             android:ellipsize="end" />
     </LinearLayout>
 
+    <View
+        android:id="@+id/stateBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/state_bg"
+        android:visibility="gone" />
+
+    <View
+        android:layout_width="640dp"
+        android:layout_height="360dp"
+        android:layout_gravity="top|end"
+        android:background="@drawable/corner_shade" />
+
     <TextView
         android:id="@+id/clock"
         android:layout_width="wrap_content"
@@ -120,8 +133,9 @@
         android:id="@+id/holdHint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="28dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="88dp"
+        android:layout_marginEnd="48dp"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
         android:paddingTop="9dp"
@@ -130,7 +144,7 @@
         android:text="@string/hold_hint"
         android:textColor="#F2FFFFFF"
         android:textSize="17sp"
-        android:fontFamily="@font/outfit_regular"
+        android:fontFamily="@font/outfit_medium"
         android:alpha="0"
         android:visibility="gone" />
 

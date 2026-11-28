@@ -10,7 +10,7 @@
     <string name="no_speech">Voice search isn\'t available on this TV</string>
     <string name="searching">Looking for “%1$s”…</string>
     <string name="searching_hint">Checking your services. Press Back to cancel.</string>
-    <string name="hold_hint">Hold OK for Watched, More Like This and Not for Us</string>
+    <string name="hold_hint">Hold OK for more options</string>
     <string name="quoted">“%1$s”</string>
     <string name="search_row">“%1$s” on your services</string>
     <string name="search_none">“%1$s” isn\'t streaming on any of your services</string>

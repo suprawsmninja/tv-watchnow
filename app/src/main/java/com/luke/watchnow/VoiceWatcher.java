@@ -22,11 +22,16 @@ public final class VoiceWatcher extends AccessibilityService {
     private static final String TAG = "WatchNow";
     private static final String KATNISS = "com.google.android.katniss";
     private static final String QUERY_ID = KATNISS + ":id/user_query";
-    /** Assistant answers these itself: opening apps, volume, playback, the time, the weather. */
+    /** Always Assistant's: opening apps, volume, playback, going home. */
     private static final Pattern COMMAND = Pattern.compile(
-            "^(open|launch|start|turn|switch|set|volume|mute|unmute|pause|stop|resume|next|skip|previous|rewind|"
-                    + "fast forward|go (home|back)|what|who|when|where|why|how|is|are|can|tell|show me the weather|"
-                    + "cancel|never ?mind)\\b.*");
+            "^(open|launch|turn|switch|volume|mute|unmute|pause|resume|skip|previous|rewind|fast forward|"
+                    + "go (home|back)|show me the weather|cancel|never ?mind)\\b.*");
+    /**
+     * Usually a question or command for Assistant, but also how some titles start ("How to Train Your Dragon",
+     * "Is It Cake?", "Next Goal Wins"), so these go to the search only when they are a title word for word.
+     */
+    private static final Pattern MAYBE_COMMAND = Pattern.compile(
+            "^(start|set|stop|next|what|who|when|where|why|how|is|are|can|tell)\\b.*");
     /**
      * Assistant shows the words as they're heard, so wait until they stop changing: long enough to cover a pause
      * between words ("K-pop ... Demon Hunters"), short enough to get in before Assistant reports it can't help.
@@ -57,7 +62,21 @@ public final class VoiceWatcher extends AccessibilityService {
         if (q == null) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || !KATNISS.contentEquals(root.getPackageName())) return;   // Assistant already acted
-        if (COMMAND.matcher(q.toLowerCase(Locale.ROOT)).matches()) return;         // Assistant's to do
+        String lower = q.toLowerCase(Locale.ROOT);
+        if (COMMAND.matcher(lower).matches()) return;                               // Assistant's to do
+        if (MAYBE_COMMAND.matcher(lower).matches()) {
+            handled = q;   // don't look the same words up twice
+            new Thread(() -> {
+                if (isTitle(strip(q))) main.post(() -> search(q));
+            }, "voice-title").start();
+            return;
+        }
+        search(q);
+    };
+
+    private void search(String q) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !KATNISS.contentEquals(root.getPackageName())) return;
         handled = q;
         Log.i(TAG, "voice: searching for \"" + q + "\"");
         // Close Assistant before it reports that it can't show results, then open the search in its place.
@@ -66,7 +85,35 @@ public final class VoiceWatcher extends AccessibilityService {
                 .setComponent(new ComponentName(this, "com.luke.watchnow.VoiceSearch"))
                 .putExtra("query", strip(q))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)), 150);
-    };
+    }
+
+    /**
+     * True when a film or show called exactly this (ignoring case and punctuation) is streaming on the house's
+     * services. Streaming matters: obscure films are called "What Time Is It?" too.
+     */
+    private boolean isTitle(String q) {
+        String want = norm(q);
+        if (want.indexOf(' ') < 0) return false;   // one word ("stop") is a command
+        try {
+            Tmdb tmdb = new Tmdb(BuildConfig.TMDB_KEY);
+            Services.resolve(this);
+            if (Services.usable(true).isEmpty()) tmdb.loadProviders();
+            List<Services.Service> services = Services.usable(true);
+            List<Item> found = tmdb.searchMulti(q);
+            for (int i = 0; i < Math.min(5, found.size()); i++) {
+                Item it = found.get(i);
+                if (!it.viaPerson && norm(it.title).equals(want) && tmdb.streamingOn(it.tv, it.tmdbId, services) != null)
+                    return true;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "voice: title check failed: " + e);
+        }
+        return false;
+    }
+
+    private static String norm(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", "").replaceAll("\\s+", " ").trim();
+    }
 
     /** "watch severance", "find stranger things on netflix" -> the title. */
     static String strip(String q) {
