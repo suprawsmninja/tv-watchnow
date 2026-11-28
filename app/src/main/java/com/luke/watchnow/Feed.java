@@ -313,10 +313,7 @@ final class Feed {
                 JSONObject o = new JSONObject().put("title", r.title).put("ranked", r.ranked);
                 JSONArray items = new JSONArray();
                 for (Item it : r.items) {
-                    items.put(new JSONObject().put("title", it.title).put("subtitle", it.subtitle)
-                            .put("overview", it.overview).put("image", it.image).put("backdrop", it.backdrop).put("poster", it.poster == null ? "" : it.poster)
-                            .put("service", it.service == null ? "" : it.service.name).put("rank", it.rank)
-                            .put("tmdbId", it.tmdbId).put("tv", it.tv).put("link", it.link == null ? "" : it.link));
+                    items.put(it.toJson());
                 }
                 arr.put(o.put("items", items));
             }
@@ -342,20 +339,7 @@ final class Feed {
                 List<Item> list = new ArrayList<>();
                 for (int j = 0; j < items.length(); j++) {
                     JSONObject x = items.getJSONObject(j);
-                    Item it = new Item();
-                    it.title = x.optString("title");
-                    it.subtitle = x.optString("subtitle");
-                    it.overview = x.optString("overview");
-                    it.image = x.optString("image");
-                    it.backdrop = x.optString("backdrop");
-                    it.poster = x.optString("poster", "");
-                    if (it.poster.isEmpty()) it.poster = null;
-                    it.service = Services.byName(x.optString("service"));
-                    it.rank = x.optInt("rank");
-                    it.tmdbId = x.optInt("tmdbId");
-                    it.tv = x.optBoolean("tv");
-                    it.link = x.optString("link", "");
-                    if (it.link.isEmpty()) it.link = null;
+                    Item it = Item.fromJson(x);
                     list.add(it);
                 }
                 rows.add(new Row(o.getString("title"), list, o.optBoolean("ranked")));

@@ -37,6 +37,35 @@ final class Item {
     /** The "Surprise Me" tile at the end of Family Movie Night. */
     boolean shuffle;
 
+    /** As Feed's cache and the Watch List keep it. */
+    org.json.JSONObject toJson() throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject().put("title", title).put("subtitle", subtitle)
+                .put("overview", overview).put("image", image).put("backdrop", backdrop).put("poster", poster == null ? "" : poster)
+                .put("service", service == null ? "" : service.name).put("rank", rank)
+                .put("tmdbId", tmdbId).put("tv", tv).put("link", link == null ? "" : link);
+        if (cert != null) o.put("cert", cert);
+        return o;
+    }
+
+    static Item fromJson(org.json.JSONObject x) {
+        Item it = new Item();
+        it.title = x.optString("title");
+        it.subtitle = x.optString("subtitle");
+        it.overview = x.optString("overview");
+        it.image = x.optString("image");
+        it.backdrop = x.optString("backdrop");
+        it.poster = x.optString("poster", "");
+        if (it.poster.isEmpty()) it.poster = null;
+        it.service = Services.byName(x.optString("service"));
+        it.rank = x.optInt("rank");
+        it.tmdbId = x.optInt("tmdbId");
+        it.tv = x.optBoolean("tv");
+        it.link = x.optString("link", "");
+        if (it.link.isEmpty()) it.link = null;
+        if (x.has("cert")) it.cert = x.optString("cert");
+        return it;
+    }
+
     String key() {
         if (shuffle) return "shuffle";
         if (tmdbId != 0) return (tv ? "tv:" : "movie:") + tmdbId;

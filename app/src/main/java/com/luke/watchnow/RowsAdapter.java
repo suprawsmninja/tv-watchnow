@@ -54,6 +54,10 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     /** Each row's last focused card, by row title, so coming back to a row lands where you left it. */
     private final java.util.Map<String, Integer> remembered = new java.util.HashMap<>();
 
+    void remember(String rowTitle, int pos) {
+        remembered.put(rowTitle, pos);
+    }
+
     int rememberedCard(int row) {
         if (row < 0 || row >= rows.size()) return 0;
         Integer p = remembered.get(rows.get(row).title);

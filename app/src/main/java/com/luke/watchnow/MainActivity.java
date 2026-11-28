@@ -40,6 +40,10 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private static final String FAMILY = "Family Movie Night";
     private Images images;
     private Ratings ratings;
+    private WatchList watchList;
+    /** What the rows were last built from, so the Watch List row can be rebuilt in place. */
+    private Feed.Row lastCw;
+    private List<Feed.Row> lastOnline;
     private Tmdb tmdb;
     private RowsAdapter adapter;
     private RecyclerView rowsView;
@@ -99,6 +103,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
         images = new Images(this);
         ratings = new Ratings(this);
+        watchList = new WatchList(this);
         tmdb = new Tmdb(BuildConfig.TMDB_KEY);
         adapter = new RowsAdapter(this, images, this);
         rowsView.setLayoutManager(new RowsLayoutManager(this));
@@ -354,16 +359,9 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     }
 
     private void show(Feed.Row continueWatching, List<Feed.Row> online) {
-        List<Feed.Row> rows = new ArrayList<>();
-        if (!continueWatching.items.isEmpty()) rows.add(continueWatching);
-        for (Feed.Row r : online) {
-            List<Item> items = new ArrayList<>();
-            for (Item it : r.items) if (!ratings.hidden(it)) items.add(it);
-            if (items.isEmpty()) continue;
-            if (r.ranked) for (int i = 0; i < items.size(); i++) items.get(i).rank = i + 1;   // no gap where one was hidden
-            if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile(items));
-            rows.add(new Feed.Row(r.title, items, r.ranked));
-        }
+        lastCw = continueWatching;
+        lastOnline = online;
+        List<Feed.Row> rows = buildRows(continueWatching, online);
         if (sameRows(rows, adapter.rows())) return;
         boolean hadFocus = rowsView.hasFocus() || adapter.getItemCount() == 0;
         adapter.setRows(rows);
@@ -378,6 +376,52 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
             });
         }
         if (pendingHero == null) showHero(rows.get(0).items.get(0));
+    }
+
+    /** Continue Watching, then the Watch List, then the online rows, less anything watched or not for us. */
+    private List<Feed.Row> buildRows(Feed.Row continueWatching, List<Feed.Row> online) {
+        List<Feed.Row> rows = new ArrayList<>();
+        if (!continueWatching.items.isEmpty()) rows.add(continueWatching);
+        List<Item> saved = new ArrayList<>();
+        for (Item it : watchList.items()) if (!ratings.hidden(it)) saved.add(it);
+        if (!saved.isEmpty()) rows.add(new Feed.Row(WatchList.ROW, saved, false));
+        for (Feed.Row r : online) {
+            List<Item> items = new ArrayList<>();
+            for (Item it : r.items) if (!ratings.hidden(it)) items.add(it);
+            if (items.isEmpty()) continue;
+            if (r.ranked) for (int i = 0; i < items.size(); i++) items.get(i).rank = i + 1;   // no gap where one was hidden
+            if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile(items));
+            rows.add(new Feed.Row(r.title, items, r.ranked));
+        }
+        return rows;
+    }
+
+    /**
+     * The Watch List changed under the focused card: rebuild the rows and put focus back on the same card, even when
+     * the Watch List row has just appeared or gone above it.
+     */
+    private void refreshRows(Item card) {
+        if (searchMode || lastCw == null) return;
+        List<Feed.Row> before = adapter.rows();
+        String rowTitle = focusedRow >= 0 && focusedRow < before.size() ? before.get(focusedRow).title : null;
+        List<Feed.Row> rows = buildRows(lastCw, lastOnline);
+        adapter.setRows(rows);
+        int row = Math.max(0, Math.min(focusedRow, rows.size() - 1)), pos = 0;   // its row gone: the one now in its place
+        for (int i = 0; i < rows.size(); i++) {
+            if (!rows.get(i).title.equals(rowTitle)) continue;
+            row = i;
+            if (card != null) for (int j = 0; j < rows.get(i).items.size(); j++) if (rows.get(i).items.get(j).key().equals(card.key())) pos = j;
+            break;
+        }
+        if (rows.isEmpty()) return;
+        int r = row, p = pos;
+        focusedRow = r;
+        adapter.remember(rows.get(r).title, p);
+        rowsView.scrollToPosition(r);
+        rowsView.post(() -> {
+            RecyclerView.ViewHolder h = rowsView.findViewHolderForAdapterPosition(r);
+            if (h != null) adapter.focusCard(h, p);
+        });
     }
 
     private static boolean sameRows(List<Feed.Row> a, List<Feed.Row> b) {
@@ -668,20 +712,28 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         new SlotMachine(this, images, films, this::onClicked).show();
     }
 
-    /** Hold OK: Watched, thumbs up, thumbs down. Watched and thumbs-down titles leave the rows at once. */
+    /**
+     * Hold OK: Watch List, Watched, thumbs up, thumbs down, Find Similar. Watched and thumbs-down titles leave the
+     * rows at once.
+     */
     @Override public void onLongPressed(Item it, View card) {
         boolean watched = ratings.watched(it);
         Ratings.Mark mark = ratings.mark(it);
-        String[] options = {
-                                // A choice already made offers to take it back, in words that say what OK will do.
-                watched ? "Undo Watched" : "Mark as Watched",
-                mark == Ratings.Mark.LIKED ? "Undo More Like This" : "More Like This",
-                mark == Ratings.Mark.DISLIKED ? "Undo Not for Us" : "Not for Us",
-                "Find Similar",
-        };
-        int current = mark == Ratings.Mark.LIKED ? 1 : mark == Ratings.Mark.DISLIKED ? 2 : watched ? 0 : 0;
-        GlassMenu.show(this, it.title, options, current, which -> {
-                    if (which == 3) {
+        boolean fits = WatchList.fits(it);
+        boolean saved = fits && watchList.contains(it);
+        final int LIST = 0, WATCHED = 1, LIKE = 2, DISLIKE = 3, SIMILAR = 4;
+        List<Integer> acts = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        // A choice already made offers to take it back, in words that say what OK will do.
+        if (fits) { acts.add(LIST); labels.add(saved ? "Remove from Watch List" : "Add to Watch List"); }
+        acts.add(WATCHED); labels.add(watched ? "Undo Watched" : "Mark as Watched");
+        acts.add(LIKE); labels.add(mark == Ratings.Mark.LIKED ? "Undo More Like This" : "More Like This");
+        acts.add(DISLIKE); labels.add(mark == Ratings.Mark.DISLIKED ? "Undo Not for Us" : "Not for Us");
+        if (fits) { acts.add(SIMILAR); labels.add("Find Similar"); }
+        int current = acts.indexOf(mark == Ratings.Mark.LIKED ? LIKE : mark == Ratings.Mark.DISLIKED ? DISLIKE : watched ? WATCHED : fits ? LIST : WATCHED);
+        GlassMenu.show(this, it.title, labels.toArray(new String[0]), Math.max(0, current), which -> {
+                    int act = acts.get(which);
+                    if (act == SIMILAR) {
                         // Its own search screen, so Back returns to these rows.
                         startActivity(new Intent(Intent.ACTION_MAIN)
                                 .setComponent(new android.content.ComponentName(this, "com.luke.watchnow.VoiceSearch"))
@@ -690,16 +742,26 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                         return;
                     }
-                    if (which == 0) ratings.setWatched(it, !watched);
-                    if (which == 1) ratings.setMark(it, mark == Ratings.Mark.LIKED ? Ratings.Mark.NONE : Ratings.Mark.LIKED);
-                    if (which == 2) ratings.setMark(it, mark == Ratings.Mark.DISLIKED ? Ratings.Mark.NONE : Ratings.Mark.DISLIKED);
+                    if (act == LIST) {
+                        if (saved) watchList.remove(it);
+                        else watchList.add(it);
+                        refreshRows(it);
+                        note(saved ? "Removed from your Watch List" : "Added to your Watch List");
+                        return;
+                    }
+                    if (act == WATCHED) ratings.setWatched(it, !watched);
+                    if (act == LIKE) ratings.setMark(it, mark == Ratings.Mark.LIKED ? Ratings.Mark.NONE : Ratings.Mark.LIKED);
+                    if (act == DISLIKE) ratings.setMark(it, mark == Ratings.Mark.DISLIKED ? Ratings.Mark.NONE : Ratings.Mark.DISLIKED);
+                    // Watched is done with: it leaves the Watch List too.
+                    if (act == WATCHED && !watched && saved) watchList.remove(it);
                     if (ratings.hidden(it)) removeEverywhere(it);
+                    else if (act == WATCHED) refreshRows(it);   // undone: back in the Watch List row too
                     // A thumbs-up changes Family Movie Night: rebuild it next time Watch Now opens.
-                    if (which == 1) Feed.invalidate(getApplicationContext());
+                    if (act == LIKE) Feed.invalidate(getApplicationContext());
                     // Say what just happened, in words TalkBack reads too: the card may have just left the row.
                     String said;
-                    if (which == 0) said = !watched ? "Marked as watched. It won’t show here again" : "Back in your rows";
-                    else if (which == 1) said = ratings.mark(it) == Ratings.Mark.LIKED ? "More like this next time" : "More Like This undone";
+                    if (act == WATCHED) said = !watched ? "Marked as watched. It won’t show here again" : "Back in your rows";
+                    else if (act == LIKE) said = ratings.mark(it) == Ratings.Mark.LIKED ? "More like this next time" : "More Like This undone";
                     else said = ratings.mark(it) == Ratings.Mark.DISLIKED ? "Not for us. Fewer like this" : "Not for Us undone";
                     note(said);
                 });
