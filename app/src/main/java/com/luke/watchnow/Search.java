@@ -34,9 +34,22 @@ final class Search {
 
     /** Results in TMDB's order of relevance, one card per title, on the first of its services in Services.ALL. */
     static List<Item> run(Context ctx, Tmdb tmdb, String query) throws IOException, JSONException {
+        return run(ctx, tmdb, query, true);
+    }
+
+    /**
+     * linkNow false: the cards come back without their deep links, so they can be shown at once; the caller adds the
+     * links afterwards (addLinks), which for twenty titles can take Wikidata ten seconds or more.
+     */
+    static List<Item> run(Context ctx, Tmdb tmdb, String query, boolean linkNow) throws IOException, JSONException {
         Services.resolve(ctx);
         if (Services.usable(true).isEmpty()) tmdb.loadProviders();
         List<Services.Service> services = Services.usable(true);
+        // A kind of thing ("christmas movies", "comedies") rather than a title or a person: TMDB's genres and keywords.
+        if (Theme.looksLike(query)) {
+            List<Item> themed = Theme.run(tmdb, query);
+            if (!themed.isEmpty()) return linkNow ? withLinks(themed, query) : themed;
+        }
         List<Item> candidates = tmdb.searchMulti(query);
         // When some titles match what was said, the loose matches TMDB adds after them are noise.
         String q = query.toLowerCase(java.util.Locale.ROOT);
@@ -70,6 +83,15 @@ final class Search {
         } finally {
             pool.shutdownNow();
         }
+        if (found.isEmpty()) {
+            // Nothing by that name: perhaps it was a kind of thing after all ("dinosaur films").
+            List<Item> themed = Theme.run(tmdb, query);
+            if (!themed.isEmpty()) return linkNow ? withLinks(themed, query) : themed;
+        }
+        return linkNow ? withLinks(found, query) : found;
+    }
+
+    private static List<Item> withLinks(List<Item> found, String query) {
         try {
             addLinks(found);
         } catch (IOException | JSONException e) {

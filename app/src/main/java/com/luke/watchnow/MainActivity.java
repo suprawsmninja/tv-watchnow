@@ -88,7 +88,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         stateButtons = findViewById(R.id.stateButtons);
         searchAgain = findViewById(R.id.searchAgain);
         browse = findViewById(R.id.browse);
-        searchAgain.setOnClickListener(v -> listen());
+        searchAgain.setOnClickListener(v -> searchAgain());
         browse.setOnClickListener(v -> {
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             if (this instanceof SearchActivity) finish();
@@ -139,6 +139,25 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
     // ---- voice search ---------------------------------------------------------------------------
 
+    /**
+     * Search Again: the same listener as the remote's mic button. Google's assistant opens, and VoiceWatcher hands
+     * what was said back to this search. Without VoiceWatcher, Google's plain speech recogniser instead.
+     */
+    private void searchAgain() {
+        String on = android.provider.Settings.Secure.getString(getContentResolver(),
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (on != null && on.contains("com.luke.watchnow/.VoiceWatcher")) {
+            try {
+                startActivity(new Intent(Intent.ACTION_ASSIST).setPackage("com.google.android.katniss")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(TAG, "assistant unavailable: " + e);
+            }
+        }
+        listen();
+    }
+
     /** Google's speech recognition listens; nothing is spoken back. */
     private void listen() {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -183,13 +202,22 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         new Thread(() -> {   // its own thread: the shared executor may be busy or shut down
             List<Item> found;
             try {
-                found = Search.run(app, tmdb, query);
+                found = Search.run(app, tmdb, query, false);
             } catch (Exception e) {
                 Log.w(TAG, "search failed for " + query, e);
                 found = null;
             }
             List<Item> results = found;
+            // The results first; their deep links (Play rather than Open) follow as Wikidata answers.
             main.post(() -> { if (!isDestroyed()) showResults(query, results); });
+            if (results == null || results.isEmpty()) return;
+            try {
+                Search.addLinks(results);
+            } catch (Exception e) {
+                Log.w(TAG, "Wikidata links failed: " + e);
+                return;
+            }
+            main.post(() -> { if (!isDestroyed() && query.equals(searchQuery)) adapter.refreshFocusedCaption(); });
         }, "search").start();
     }
 
@@ -448,6 +476,52 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         return false;
     }
 
+    /** "2007 · PG · Animation, Comedy": the classification after the year, as the AU guide prints it. */
+    private static String withCert(Item it) {
+        String sub = it.subtitle == null ? "" : it.subtitle;
+        if (it.cert == null || it.cert.isEmpty()) return sub;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{4})(\\s*·\\s*)?").matcher(sub);
+        if (m.find()) return m.group(1) + " · " + it.cert + (sub.length() > m.end() ? " · " + sub.substring(m.end()) : "");
+        return sub.isEmpty() ? it.cert : it.cert + " · " + sub;
+    }
+
+    private final java.util.Map<String, String> certs = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Looks up the classification off the main thread, and shows it if that title is still the hero. */
+    private void lookUpCert(Item it) {
+        String key = it.key();
+        String known = certs.get(key);
+        if (known != null) {
+            it.cert = known;
+            heroSub.setText(Text.dots(withCert(it)));
+            return;
+        }
+        android.content.SharedPreferences prefs = getSharedPreferences("certs", MODE_PRIVATE);
+        if (prefs.contains(key)) {
+            it.cert = prefs.getString(key, "");
+            certs.put(key, it.cert);
+            heroSub.setText(Text.dots(withCert(it)));
+            return;
+        }
+        if (!tmdb.hasKey()) return;
+        Item shown = it;
+        new Thread(() -> {
+            String c;
+            try {
+                c = tmdb.certification(it.tv, it.tmdbId);
+            } catch (Exception e) {
+                Log.d(TAG, "certification failed for " + it.title + ": " + e);
+                return;
+            }
+            certs.put(key, c);
+            prefs.edit().putString(key, c).apply();
+            runOnUiThread(() -> {
+                it.cert = c;
+                if (shown == focusedItem) heroSub.setText(Text.dots(withCert(it)));
+            });
+        }, "cert").start();
+    }
+
     /**
      * The story fits the lines it has and ends cleanly: at the last full sentence that fits, else at the last
      * whole word with an ellipsis. Never mid-word.
@@ -502,13 +576,18 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
                         hint.setVisibility(View.GONE)).start()).start();
     }
 
+    /** The title the hero is showing now. */
+    private Item focusedItem;
+
     private void showHero(Item it) {
+        focusedItem = it;
         heroTitle.setText(it.title);
         // A long name drops a size so the name and the overview stay clear of the first row.
         boolean oneLine = fitTitle(it.title);
         // A title that still needs two lines leaves room for one line of story, clear of the first row.
         heroOverview.setMaxLines(oneLine ? 2 : 1);
-        heroSub.setText(Text.dots(it.subtitle));
+        heroSub.setText(Text.dots(withCert(it)));
+        if (it.cert == null && it.tmdbId > 0 && !it.shuffle) lookUpCert(it);
         fitOverview(trimOverview(it.overview), oneLine ? 2 : 1);
         Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
         android.graphics.Bitmap logo = ServiceLogos.get(this, svc);

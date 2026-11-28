@@ -19,7 +19,7 @@
     <string name="search_again">Search Again</string>
     <string name="browse">Browse Watch Now</string>
     <string name="search_none_title">Nothing found for “%1$s”</string>
-    <string name="search_none_hint">It isn’t streaming on your services right now. Try the full title, or an actor’s name.</string>
+    <string name="search_none_hint">It isn’t streaming on your services right now. Try the full title, an actor’s name, or a kind of film, like “Christmas movies”.</string>
     <string name="search_failed_title">Couldn’t search right now</string>
     <string name="search_failed_hint">Check the TV is online, then try again.</string>
     <string name="popular_fallback">Popular on Your Services</string>

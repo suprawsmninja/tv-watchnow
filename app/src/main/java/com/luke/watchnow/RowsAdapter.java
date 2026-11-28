@@ -141,6 +141,15 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         h.list.setAdapter(new CardAdapter(row, position));
     }
 
+    private CardHolder focusedHolder;
+    private Item focusedCard;
+
+    /** The focused card's line again, once something it depends on (its deep link) has arrived. */
+    void refreshFocusedCaption() {
+        if (focusedHolder == null || focusedCard == null || focusedCard.shuffle || !focusedHolder.frame.hasFocus()) return;
+        focusedHolder.title.setText(caption(focusedCard));
+    }
+
     /** Surprise Me: a small glyph and one line at poster width, the full label once it opens out. */
     private void restShuffle(CardHolder h, boolean focused) {
         h.shuffleLabel.setText("Surprise Me");
@@ -262,6 +271,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             });
             h.frame.setOnFocusChangeListener((v, focused) -> {
                 if (focused) {
+                    focusedHolder = h;
+                    focusedCard = it;
                     parkAtStart(h);
                     remembered.put(row.title, h.getBindingAdapterPosition());
                 }

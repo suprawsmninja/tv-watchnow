@@ -32,6 +32,8 @@ final class Item {
     boolean viaPerson;
     /** The hero has only the app's small tile art: shown softened, never stretched sharp over the screen. */
     boolean softHero;
+    /** Australian classification ("PG", "MA15+"), "" when there is none, null until looked up. */
+    String cert;
     /** The "Surprise Me" tile at the end of Family Movie Night. */
     boolean shuffle;
 

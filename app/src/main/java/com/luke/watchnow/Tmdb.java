@@ -172,6 +172,49 @@ final class Tmdb {
      * Films and shows for a spoken query, most relevant first. A person ("Tom Cruise") brings their best-known
      * titles in at the person's place.
      */
+    /**
+     * The Australian classification of a film or show ("G", "PG", "M", "MA15+", "R18+"), or "" when TMDB has none.
+     * Films: the AU theatrical or digital release; shows: the AU content rating.
+     */
+    String certification(boolean tv, int id) throws IOException, JSONException {
+        if (tv) {
+            JSONArray r = get("/tv/" + id + "/content_ratings", null).optJSONArray("results");
+            for (int i = 0; r != null && i < r.length(); i++) {
+                JSONObject o = r.getJSONObject(i);
+                if (REGION.equals(o.optString("iso_3166_1"))) return tidyCert(o.optString("rating"));
+            }
+            return "";
+        }
+        JSONArray r = get("/movie/" + id + "/release_dates", null).optJSONArray("results");
+        for (int i = 0; r != null && i < r.length(); i++) {
+            JSONObject o = r.getJSONObject(i);
+            if (!REGION.equals(o.optString("iso_3166_1"))) continue;
+            JSONArray dates = o.optJSONArray("release_dates");
+            for (int d = 0; dates != null && d < dates.length(); d++) {
+                String c = tidyCert(dates.getJSONObject(d).optString("certification"));
+                if (!c.isEmpty()) return c;
+            }
+        }
+        return "";
+    }
+
+    private static String tidyCert(String c) {
+        c = c == null ? "" : c.trim().toUpperCase(java.util.Locale.ROOT);
+        if (c.equals("MA 15+") || c.equals("MA15")) return "MA15+";
+        if (c.equals("R 18+") || c.equals("R18")) return "R18+";
+        return c.matches("G|PG|M|MA15\\+|R18\\+|X18\\+|C|P") ? c : "";
+    }
+
+    /** TMDB's keyword id for a word or phrase ("christmas"), or null when no keyword has that exact name. */
+    String keywordId(String word) throws IOException, JSONException {
+        JSONArray results = get("/search/keyword", Map.of("query", word)).optJSONArray("results");
+        for (int i = 0; results != null && i < results.length(); i++) {
+            JSONObject k = results.getJSONObject(i);
+            if (k.optString("name").equalsIgnoreCase(word)) return String.valueOf(k.optInt("id"));
+        }
+        return null;
+    }
+
     List<Item> searchMulti(String query) throws IOException, JSONException {
         JSONArray results = get("/search/multi", Map.of("query", query, "include_adult", "false", "region", REGION))
                 .optJSONArray("results");
