@@ -41,8 +41,9 @@ final class GlassMenu {
 
         TextView title = new TextView(activity);
         title.setText(heading);
-        title.setTextColor(0x99FFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextColor(0xB3FFFFFF);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(Fonts.get(activity, R.font.outfit_semibold));
         title.setLetterSpacing(0.12f);
         title.setAllCaps(true);
         title.setSingleLine(true);
@@ -54,8 +55,8 @@ final class GlassMenu {
             int which = i;
             TextView row = new TextView(activity);
             row.setText(options[i]);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-            row.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            row.setTypeface(Fonts.get(activity, R.font.outfit_medium));
             row.setTextColor(0xFFFFFFFF);
             int h = Math.round(16 * dp), v = Math.round(12 * dp);
             row.setPadding(h, v, h, v);

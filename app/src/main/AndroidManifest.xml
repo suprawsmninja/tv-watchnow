@@ -49,11 +49,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Search results run in their own task, so the dock tile always opens Watch Now's rows. -->
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.luke.watchnow.search"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation|uiMode" />
+
         <!-- Voice search: VoiceWatcher opens this with what was said to Google Assistant (a "query" extra);
              without one it listens itself. Shows what is streaming on the house's services. -->
         <activity-alias
             android:name=".VoiceSearch"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".SearchActivity"
             android:exported="true" />
 
         <!-- Watches Google Assistant's voice bar: what was said goes to Watch Now's search. -->

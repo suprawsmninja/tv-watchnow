@@ -67,10 +67,12 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         row.setOrientation(LinearLayout.VERTICAL);
         row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView header = new TextView(ctx);
-        header.setTextColor(0xE6FFFFFF);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        header.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        header.setTextColor(0xF2FFFFFF);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        header.setTypeface(Fonts.get(ctx, R.font.outfit_medium));
+        header.setShadowLayer(8, 0, 1, 0x99000000);
         header.setPadding(px(56), 0, 0, px(4));
+        header.setAccessibilityHeading(true);
         row.addView(header);
         RecyclerView list = new RecyclerView(ctx);
         list.setLayoutManager(new RowLayoutManager(ctx));
@@ -170,6 +172,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             } else if (!it.shuffle) {
                 images.load(it.image, Math.round(CARD_W * dp), h.image);
             }
+            h.frame.setContentDescription(describe(it, row));
             h.frame.setOnClickListener(v -> {
                 if (it.shuffle) listener.onShuffle(row);
                 else listener.onClicked(it);
@@ -194,7 +197,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 if (h.cover) {
                     growTo(h, focused ? WIDE_W : POSTER_W);
                     h.title.setVisibility(focused ? View.VISIBLE : View.INVISIBLE);
-                    h.title.setTextColor(0xCCFFFFFF);
+                    h.title.setTextColor(0xE6FFFFFF);
                     if (it.shuffle) {
                         h.shuffleLabel.setText(focused ? "🎰  Surprise Me" : "🎰\nSurprise\nMe");
                     } else {
@@ -202,10 +205,13 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                         images.load(focused ? it.image : it.poster, px(focused ? WIDE_W : POSTER_W), h.image, true);
                     }
                 } else {
-                    float s = focused ? 1.1f : 1f;
-                    h.itemView.animate().scaleX(s).scaleY(s).translationZ(focused ? px(12) : 0).setDuration(150).start();
-                    h.title.setTextColor(focused ? 0xFFFFFFFF : 0x99FFFFFF);
+                    float s = focused ? 1.06f : 1f;
+                    h.frame.setPivotX(0);
+                    h.frame.setPivotY(h.frame.getHeight());
+                    h.frame.animate().scaleX(s).scaleY(s).translationZ(focused ? px(14) : 0).setDuration(160).start();
+                    h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
                 }
+                if (h.cover) h.frame.animate().translationZ(focused ? px(14) : 0).setDuration(160).start();
                 if (focused) listener.onFocused(rowIndex, it);
             });
         }
@@ -220,7 +226,14 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         RecyclerView rv = (RecyclerView) h.itemView.getParent();
         RecyclerView.Adapter<?> a = rv.getAdapter();
         int target = h.getBindingAdapterPosition() + by;
-        if (a == null || target < 0 || target >= a.getItemCount()) return;
+        if (a == null || target < 0 || target >= a.getItemCount()) {
+            // The end of the row: a small nudge, so the press isn't simply lost.
+            View f = h.frame;
+            f.animate().cancel();
+            f.animate().translationX(px(8) * by).setDuration(90).withEndAction(() ->
+                    f.animate().translationX(0).setDuration(140).start()).start();
+            return;
+        }
         RecyclerView.ViewHolder t = rv.findViewHolderForAdapterPosition(target);
         if (t instanceof CardHolder) {
             ((CardHolder) t).frame.requestFocus();
@@ -231,6 +244,18 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
             RecyclerView.ViewHolder late = rv.findViewHolderForAdapterPosition(target);
             if (late instanceof CardHolder) ((CardHolder) late).frame.requestFocus();
         });
+    }
+
+    /** What TalkBack reads for a card: the title, its service and details, and how far through it is. */
+    private static String describe(Item it, Feed.Row row) {
+        if (it.shuffle) return "Surprise Me. Spins Family Movie Night for one film";
+        StringBuilder b = new StringBuilder();
+        if (row.ranked && it.rank > 0) b.append("Number ").append(it.rank).append(", ");
+        b.append(it.title);
+        if (it.service != null) b.append(", on ").append(it.service.name);
+        if (it.subtitle != null && !it.subtitle.isEmpty()) b.append(", ").append(it.subtitle.replace("·", ","));
+        if (it.progress >= 0f) b.append(", ").append(Math.round(it.progress * 100)).append(" percent watched");
+        return b.toString();
     }
 
     /** Where every row's focused picture starts, from the row's left edge. */
@@ -291,9 +316,10 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         ViewGroup.LayoutParams tl = h.title.getLayoutParams();
         tl.width = px(wDp);
         h.title.setLayoutParams(tl);
-        h.itemView.setScaleX(1f);
-        h.itemView.setScaleY(1f);
-        h.itemView.setTranslationZ(0);
+        h.frame.animate().cancel();
+        h.frame.setScaleX(1f);
+        h.frame.setScaleY(1f);
+        h.frame.setTranslationZ(0);
     }
 
     /** Animates the card's width; the row lays out around it as it grows, as Disney+ does. */
@@ -327,7 +353,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         TextView rank = new TextView(ctx);
         rank.setTextColor(0xD9FFFFFF);
         rank.setTextSize(TypedValue.COMPLEX_UNIT_SP, 84);
-        rank.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        rank.setTypeface(Fonts.get(ctx, R.font.outfit_bold));
         rank.setIncludeFontPadding(false);
         rank.setShadowLayer(16, 0, 4, 0x99000000);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -371,7 +397,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         TextView wideTitle = new TextView(ctx);
         wideTitle.setTextColor(0xFFFFFFFF);
         wideTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        wideTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        wideTitle.setTypeface(Fonts.get(ctx, R.font.outfit_semibold));
         wideTitle.setShadowLayer(14, 0, 2, 0xE6000000);
         wideTitle.setMaxLines(2);
         wideTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -385,7 +411,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         shuffleLabel.setText("🎰  Surprise Me");
         shuffleLabel.setTextColor(0xFFFFFFFF);
         shuffleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        shuffleLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        shuffleLabel.setTypeface(Fonts.get(ctx, R.font.outfit_semibold));
         shuffleLabel.setGravity(Gravity.CENTER);
         shuffleLabel.setVisibility(View.GONE);
         frame.addView(shuffleLabel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -400,12 +426,13 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         track.addView(bar, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView title = new TextView(ctx);
-        title.setTextColor(0x99FFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextColor(0xB3FFFFFF);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTypeface(Fonts.get(ctx, R.font.outfit_regular));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(px(CARD_W), ViewGroup.LayoutParams.WRAP_CONTENT);
-        tl.topMargin = px(8);
+        tl.topMargin = px(10);
         col.addView(title, tl);
 
         CardHolder.tags(outer, rank, frame, image, badge, track, bar, title, shuffleLabel, wideTitle);

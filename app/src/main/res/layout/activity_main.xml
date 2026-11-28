@@ -27,7 +27,7 @@
 
     <LinearLayout
         android:id="@+id/heroText"
-        android:layout_width="460dp"
+        android:layout_width="520dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="56dp"
         android:layout_marginTop="44dp"
@@ -53,10 +53,12 @@
             android:paddingTop="3dp"
             android:paddingBottom="3dp"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
-            android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.08"
-            android:textAllCaps="true" />
+            android:textSize="15sp"
+            android:fontFamily="@font/outfit_semibold"
+            android:letterSpacing="0.12"
+            android:textAllCaps="true"
+            android:shadowColor="#99000000"
+            android:shadowRadius="8" />
 
         <TextView
             android:id="@+id/heroTitle"
@@ -65,8 +67,8 @@
             android:layout_marginTop="12dp"
             android:textColor="#FFFFFFFF"
             android:textSize="40sp"
-            android:fontFamily="sans-serif-medium"
-            android:letterSpacing="-0.02"
+            android:fontFamily="@font/outfit_semibold"
+            android:letterSpacing="-0.01"
             android:maxLines="2"
             android:ellipsize="end"
             android:shadowColor="#80000000"
@@ -77,18 +79,25 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#CCFFFFFF"
-            android:textSize="15sp"
-            android:singleLine="true" />
+            android:textColor="#E6FFFFFF"
+            android:textSize="18sp"
+            android:fontFamily="@font/outfit_regular"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:shadowColor="#99000000"
+            android:shadowRadius="8" />
 
         <TextView
             android:id="@+id/heroOverview"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:textColor="#B3FFFFFF"
-            android:textSize="14sp"
-            android:lineSpacingMultiplier="1.15"
+            android:textColor="#D9FFFFFF"
+            android:textSize="17sp"
+            android:fontFamily="@font/outfit_regular"
+            android:lineSpacingMultiplier="1.12"
+            android:shadowColor="#99000000"
+            android:shadowRadius="8"
             android:maxLines="2"
             android:ellipsize="end" />
     </LinearLayout>
@@ -100,20 +109,74 @@
         android:layout_gravity="top|end"
         android:layout_marginTop="36dp"
         android:layout_marginEnd="48dp"
-        android:textColor="#E6FFFFFF"
-        android:textSize="20sp"
-        android:fontFamily="sans-serif-medium" />
+        android:textColor="#F2FFFFFF"
+        android:textSize="26sp"
+        android:fontFamily="@font/outfit_light"
+        android:shadowColor="#99000000"
+        android:shadowRadius="10" />
 
-    <TextView
-        android:id="@+id/status"
+    <!-- Searching, nothing found, offline: one calm message in the middle, never a dead black screen. -->
+    <LinearLayout
+        android:id="@+id/stateBox"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginStart="56dp"
-        android:layout_marginBottom="24dp"
-        android:textColor="#99FFFFFF"
-        android:textSize="13sp"
-        android:visibility="gone" />
+        android:layout_gravity="center"
+        android:layout_marginTop="40dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/spinner"
+            style="?android:attr/progressBarStyle"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginBottom="18dp"
+            android:indeterminateTint="#E6FFFFFF" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="760dp"
+            android:gravity="center"
+            android:textColor="#FFFFFFFF"
+            android:textSize="28sp"
+            android:fontFamily="@font/outfit_medium"
+            android:accessibilityLiveRegion="polite" />
+
+        <TextView
+            android:id="@+id/statusHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:maxWidth="760dp"
+            android:gravity="center"
+            android:textColor="#B3FFFFFF"
+            android:textSize="18sp"
+            android:fontFamily="@font/outfit_regular"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/stateButtons"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/searchAgain"
+                style="@style/GlassPill"
+                android:text="@string/search_again" />
+
+            <TextView
+                android:id="@+id/browse"
+                style="@style/GlassPill"
+                android:layout_marginStart="16dp"
+                android:text="@string/browse" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- The rows, in the lower part of the screen. The focused row slides to the top of this area. -->
     <androidx.recyclerview.widget.RecyclerView

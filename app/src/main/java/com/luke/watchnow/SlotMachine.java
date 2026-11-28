@@ -88,11 +88,11 @@ final class SlotMachine {
         frame.addView(reel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         title = text(30, 0xFFFFFFFF);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTypeface(Fonts.get(activity, R.font.outfit_semibold));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = px(22);
         col.addView(title, tlp);
-        hint = text(15, 0x99FFFFFF);
+        hint = text(18, 0xB3FFFFFF);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.topMargin = px(8);
         col.addView(hint, hlp);

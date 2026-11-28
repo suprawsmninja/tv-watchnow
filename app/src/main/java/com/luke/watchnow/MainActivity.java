@@ -47,7 +47,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private boolean heroAShown = true;
     private String heroUri;
     private android.widget.ImageView heroServiceLogo;
-    private TextView heroService, heroTitle, heroSub, heroOverview, clock, status;
+    private TextView heroService, heroTitle, heroSub, heroOverview, clock, status, statusHint;
+    private View stateBox, spinner, stateButtons, searchAgain, browse;
     private int focusedRow = -1;
     private Item pendingHero;
     private boolean refreshing;
@@ -81,6 +82,17 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         heroOverview = findViewById(R.id.heroOverview);
         clock = findViewById(R.id.clock);
         status = findViewById(R.id.status);
+        statusHint = findViewById(R.id.statusHint);
+        stateBox = findViewById(R.id.stateBox);
+        spinner = findViewById(R.id.spinner);
+        stateButtons = findViewById(R.id.stateButtons);
+        searchAgain = findViewById(R.id.searchAgain);
+        browse = findViewById(R.id.browse);
+        searchAgain.setOnClickListener(v -> listen());
+        browse.setOnClickListener(v -> {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (this instanceof SearchActivity) finish();
+        });
         rowsView = findViewById(R.id.rows);
 
         images = new Images(this);
@@ -106,7 +118,20 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         String query = in.getStringExtra("query");
         Log.i(TAG, "intent " + in.getComponent() + " query=" + query);
         boolean voice = in.getComponent() != null && in.getComponent().getClassName().endsWith(".VoiceSearch");
-        if (query == null && !voice) return;
+        if (query == null && !voice) {
+            // Opened from the dock: leave any earlier search behind and show the rows again.
+            if (searchMode) {
+                searchMode = false;
+                searchQuery = null;
+                hideState();
+                adapter.setRows(new ArrayList<>());
+                heroUri = null;
+                pendingHero = null;
+                focusedRow = -1;
+                load();
+            }
+            return;
+        }
         searchMode = true;
         if (query != null) runSearch(query);
         else listen();
@@ -144,9 +169,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private void runSearch(String query) {
         searchQuery = query;
         adapter.setRows(new ArrayList<>());
-        status.setText(getString(R.string.searching, query));
-        status.setVisibility(View.VISIBLE);
-        heroTitle.setText(getString(R.string.quoted, query));
+        showState(getString(R.string.searching, query), null, true, false);
+        heroTitle.setText("");
         heroSub.setText("");
         heroOverview.setText("");
         heroServiceLogo.setImageBitmap(null);   // nothing from the last search left behind
@@ -172,10 +196,11 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private void showResults(String query, List<Item> found) {
         if (!query.equals(searchQuery)) return;
         if (found == null || found.isEmpty()) {
-            status.setText(getString(found == null ? R.string.search_failed : R.string.search_none, query));
+            if (found == null) showState(getString(R.string.search_failed_title), getString(R.string.search_failed_hint), false, true);
+            else showState(getString(R.string.search_none_title, query), getString(R.string.search_none_hint), false, true);
             return;
         }
-        status.setVisibility(View.GONE);
+        hideState();
         List<Feed.Row> rows = new ArrayList<>();
         rows.add(new Feed.Row(getString(R.string.search_row, query), found, false));
         adapter.setRows(rows);
@@ -270,8 +295,56 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         int msg = 0;
         if (!tmdb.hasKey()) msg = R.string.no_key;
         else if (adapter.getItemCount() == 0) msg = refreshing ? R.string.loading : R.string.nothing;
-        status.setVisibility(msg == 0 ? View.GONE : View.VISIBLE);
-        if (msg != 0) status.setText(msg);
+        if (msg == 0) hideState();
+        else showState(getString(msg), null, msg == R.string.loading, false);
+    }
+
+    /** The message in the middle of the screen: searching (with a spinner), nothing found or offline (with buttons). */
+    private void showState(String title, String hint, boolean busy, boolean buttons) {
+        status.setText(title);
+        statusHint.setText(hint);
+        statusHint.setVisibility(hint == null ? View.GONE : View.VISIBLE);
+        spinner.setVisibility(busy ? View.VISIBLE : View.GONE);
+        stateButtons.setVisibility(buttons ? View.VISIBLE : View.GONE);
+        if (stateBox.getVisibility() != View.VISIBLE) {
+            stateBox.setAlpha(0f);
+            stateBox.setVisibility(View.VISIBLE);
+            stateBox.animate().alpha(1f).setDuration(200).start();
+        }
+        if (buttons) searchAgain.requestFocus();
+        stateBox.announceForAccessibility(hint == null ? title : title + ". " + hint);
+    }
+
+    private void hideState() {
+        stateBox.animate().cancel();
+        stateBox.setVisibility(View.GONE);
+    }
+
+    /** Back from further down the rows goes to the top first, as the Apple TV app does; Back at the top leaves. */
+    @Override public void onBackPressed() {
+        if (!searchMode && focusedRow > 0 && adapter.getItemCount() > 0) {
+            focusedRow = -1;
+            rowsView.smoothScrollToPosition(0);
+            rowsView.postDelayed(() -> {
+                RecyclerView.ViewHolder h = rowsView.findViewHolderForAdapterPosition(0);
+                if (h != null) h.itemView.requestFocus();
+            }, 250);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /** A long overview ends at a sentence, not mid-word with an ellipsis. */
+    static String trimOverview(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.length() <= 150) return s;
+        int cut = -1;
+        for (int i = 60; i < Math.min(s.length(), 150); i++) {
+            char c = s.charAt(i);
+            if ((c == '.' || c == '!' || c == '?') && (i + 1 == s.length() || s.charAt(i + 1) == ' ')) cut = i + 1;
+        }
+        return cut > 0 ? s.substring(0, cut) : s;
     }
 
     // ---- focus and the hero ---------------------------------------------------------------------
@@ -299,18 +372,17 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         // A long name drops a size so the name and the overview stay clear of the first row.
         heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, it.title.length() > 24 ? 30 : 40);
         heroSub.setText(it.subtitle);
-        heroOverview.setText(it.overview);
+        heroOverview.setText(trimOverview(it.overview));
         Services.Service svc = it.service != null ? it.service : Services.forPackage(it.pkg);
         android.graphics.Bitmap logo = ServiceLogos.get(this, svc);
         heroServiceLogo.setImageBitmap(logo);
         heroServiceLogo.setVisibility(logo != null ? View.VISIBLE : View.GONE);
         heroService.setVisibility(logo != null ? View.GONE : it.service == null ? View.INVISIBLE : View.VISIBLE);
         if (logo == null && it.service != null) {
+            // No wordmark for this service: its name in tracked capitals, the same weight a logo would have.
             heroService.setText(it.service.name);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setColor(it.service.color);
-            bg.setCornerRadius(6 * getResources().getDisplayMetrics().density);
-            heroService.setBackground(bg);
+            heroService.setBackground(null);
+            heroService.setPadding(0, 0, 0, 0);
         }
         String uri = it.backdrop != null && !it.backdrop.isEmpty() ? it.backdrop : it.image;
         if (uri == null || uri.equals(heroUri)) return;
