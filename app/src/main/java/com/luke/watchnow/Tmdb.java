@@ -241,6 +241,10 @@ final class Tmdb {
      * A YouTube trailer for the title (TMDB lists YouTube keys only): an official English trailer first, then any
      * trailer, then a teaser. null when there is none.
      */
+    private static final java.util.regex.Pattern ACCESSIBLE_CUT = java.util.regex.Pattern.compile(
+            "\\b(ASL|sign(ed)? language|signed|auslan|audio[ -]?descri\\w*|described|AD|closed caption\\w*|CC|SDH)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
     String trailerKey(boolean tv, int id) throws IOException, JSONException {
         JSONArray r = get("/" + (tv ? "tv" : "movie") + "/" + id + "/videos", Map.of("include_video_language", "en,null"))
                 .optJSONArray("results");
@@ -249,10 +253,15 @@ final class Tmdb {
         for (int i = 0; r != null && i < r.length(); i++) {
             JSONObject v = r.getJSONObject(i);
             if (!"YouTube".equals(v.optString("site")) || v.optString("key").isEmpty()) continue;
+            // Not the sign-language, audio-described or captioned cuts some studios also post as trailers.
+            if (ACCESSIBLE_CUT.matcher(v.optString("name")).find()) continue;
             String type = v.optString("type");
             int score = "Trailer".equals(type) ? 4 : "Teaser".equals(type) ? 2 : 0;
             if (score == 0) continue;
             if (v.optBoolean("official")) score += 1;
+            // The main cut over promo spots ("Tickets on Sale Now") that are also filed as trailers.
+            String name = v.optString("name").toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("official trailer") && !name.contains("teaser")) score += 2;
             if (score > bestScore) {
                 bestScore = score;
                 best = v.optString("key");

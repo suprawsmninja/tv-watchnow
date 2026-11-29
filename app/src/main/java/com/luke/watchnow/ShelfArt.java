@@ -68,7 +68,7 @@ final class ShelfArt {
     }
 
     private static File index(Context ctx) {
-        return new File(ctx.getFilesDir(), "shelf-v6.json");
+        return new File(ctx.getFilesDir(), "shelf-v7.json");
     }
 
     static boolean stale(Context ctx) {
@@ -161,7 +161,7 @@ final class ShelfArt {
             for (int i = 0; i < 2; i++) for (List<Item> list : perService) if (list.size() > i) mix.add(list.get(i));
             if (!mix.isEmpty()) out.put(ctx.getPackageName(), slides(ctx, tmdb, mix, keep));
             moments(ctx, tmdb, out, keep);
-            File tmp = new File(ctx.getFilesDir(), "shelf-v6.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "shelf-v7.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(out.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -205,7 +205,7 @@ final class ShelfArt {
 
     /** The title's trailer key, looked up once and remembered ("" when TMDB has none). */
     private static String trailer(Context ctx, Tmdb tmdb, Item it) {
-        android.content.SharedPreferences cache = ctx.getSharedPreferences("trailers", Context.MODE_PRIVATE);
+        android.content.SharedPreferences cache = ctx.getSharedPreferences("trailers-v2", Context.MODE_PRIVATE);
         String key = it.key();
         if (cache.contains(key)) return cache.getString(key, "");
         try {
