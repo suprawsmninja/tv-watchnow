@@ -21,6 +21,8 @@ android {
         // Home Assistant holds the shared Watch List: ha.url=http://…:8123, ha.token=<long-lived token>
         buildConfigField 'String', 'HA_URL', '"' + secrets.getProperty('ha.url', '') + '"'
         buildConfigField 'String', 'HA_TOKEN', '"' + secrets.getProperty('ha.token', '') + '"'
+        // A TV with streaming apps it has no account in: tv.services=<device name>=Disney+|Max;<other TV>=...
+        buildConfigField 'String', 'TV_SERVICES', '"' + secrets.getProperty('tv.services', '') + '"'
     }
 
     buildFeatures {

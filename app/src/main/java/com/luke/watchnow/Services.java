@@ -76,8 +76,32 @@ final class Services {
 
     private Services() {}
 
+    /**
+     * Services a TV is signed in to, by its device name, where that is fewer than the apps it has (preinstalled apps
+     * with no account). From secrets.properties: tv.services=<device name>=<service>|<service>;<device name>=...
+     */
+    private static java.util.Set<String> signedIn(String device) {
+        if (device == null) return null;
+        for (String tv : BuildConfig.TV_SERVICES.split(";")) {
+            int eq = tv.indexOf('=');
+            if (eq > 0 && tv.substring(0, eq).trim().equals(device.trim())) {
+                java.util.Set<String> out = new java.util.HashSet<>();
+                for (String name : tv.substring(eq + 1).split("\\|")) out.add(name.trim());
+                return out;
+            }
+        }
+        return null;
+    }
+
     /** Finds each service's app on this TV. Call once, off the main thread. */
     static void resolve(Context ctx) {
+        resolveApps(ctx);
+        String device = android.provider.Settings.Global.getString(ctx.getContentResolver(), "device_name");
+        java.util.Set<String> only = signedIn(device);
+        if (only != null) for (Service s : ALL) if (!only.contains(s.name)) s.pkg = null;
+    }
+
+    private static void resolveApps(Context ctx) {
         PackageManager pm = ctx.getPackageManager();
         List<ResolveInfo> apps = new ArrayList<>(pm.queryIntentActivities(
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0));

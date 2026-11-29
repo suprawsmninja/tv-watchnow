@@ -45,6 +45,7 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     private Feed.Row lastCw;
     private List<Feed.Row> lastOnline;
     private Tmdb tmdb;
+    private Trailer trailer;
     private RowsAdapter adapter;
     private RecyclerView rowsView;
     private ImageView heroA, heroB;
@@ -106,6 +107,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         watchList = WatchList.get(this);
         tmdb = new Tmdb(BuildConfig.TMDB_KEY);
         adapter = new RowsAdapter(this, images, this);
+        trailer = new Trailer(this, tmdb);
+        adapter.trailer = trailer;
         rowsView.setLayoutManager(new RowsLayoutManager(this));
         rowsView.setItemAnimator(null);
         rowsView.setAdapter(adapter);
@@ -122,6 +125,13 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
 
     /** The mic button opens the VoiceSearch alias; a "query" extra searches straight away. */
     private void handleSearchIntent(Intent in) {
+        if (in.hasExtra("pretend_now")) {
+            // Testing Friday movie night or Christmas: act as if it were then, for half an hour.
+            Moments.pretend(this, in.getStringExtra("pretend_now"));
+            Feed.invalidate(this);
+            ShelfArt.invalidate(this);
+            ShelfArt.refreshIfStale(this);
+        }
         String query = in.getStringExtra("query");
         int similarId = in.getIntExtra("similar_id", 0);
         if (similarId > 0) {
@@ -279,12 +289,14 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
     @Override protected void onPause() {
         super.onPause();
         main.removeCallbacks(tick);
+        trailer.stop();
     }
 
     @Override protected void onDestroy() {
         super.onDestroy();
         work.shutdownNow();
         images.shutdown();
+        trailer.destroy();
     }
 
     /** Local rows and the cached online rows straight away; then the online rows again if the cache is stale. */
@@ -390,13 +402,22 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         List<Item> saved = new ArrayList<>();
         for (Item it : watchList.items()) if (!ratings.hidden(it)) saved.add(it);
         if (!saved.isEmpty()) rows.add(new Feed.Row(WatchList.ROW, saved, false));
+        java.util.Calendar now = Moments.now(this);
+        String season = Moments.season(now);
+        boolean movieNight = Moments.movieNight(now);
         for (Feed.Row r : online) {
+            if (Moments.isSeasonRow(r.title) && !r.title.equals(season == null ? null : Moments.seasonRow(season))) continue;
             List<Item> items = new ArrayList<>();
-            for (Item it : r.items) if (!ratings.hidden(it)) items.add(it);
+            // Not on a service this TV is signed in to: left out.
+            for (Item it : r.items) if (!ratings.hidden(it) && (it.service == null || it.service.pkg != null)) items.add(it);
             if (items.isEmpty()) continue;
             if (r.ranked) for (int i = 0; i < items.size(); i++) items.get(i).rank = i + 1;   // no gap where one was hidden
             if (r.title.equals(FAMILY) && items.size() >= 3) items.add(shuffleTile(items));
-            rows.add(new Feed.Row(r.title, items, r.ranked));
+            Feed.Row row = new Feed.Row(r.title, items, r.ranked);
+            // Friday evening: the family film pick is the top row. The season's row sits just under what's being watched.
+            if (movieNight && r.title.equals(FAMILY)) rows.add(0, row);
+            else if (Moments.isSeasonRow(r.title)) rows.add(Math.min(rows.size(), continueWatching.items.isEmpty() ? 0 : 1), row);
+            else rows.add(row);
         }
         return rows;
     }
@@ -555,13 +576,8 @@ public class MainActivity extends Activity implements RowsAdapter.Listener {
         return false;
     }
 
-    /** "2007 · PG · Animation, Comedy": the classification after the year, as the AU guide prints it. */
     private static String withCert(Item it) {
-        String sub = it.subtitle == null ? "" : it.subtitle;
-        if (it.cert == null || it.cert.isEmpty()) return sub;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{4})(\\s*·\\s*)?").matcher(sub);
-        if (m.find()) return m.group(1) + " · " + it.cert + (sub.length() > m.end() ? " · " + sub.substring(m.end()) : "");
-        return sub.isEmpty() ? it.cert : it.cert + " · " + sub;
+        return ShelfArt.withCert(it);
     }
 
     private final java.util.Map<String, String> certs = new java.util.concurrent.ConcurrentHashMap<>();

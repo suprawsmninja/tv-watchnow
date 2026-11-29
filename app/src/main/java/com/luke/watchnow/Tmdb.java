@@ -237,6 +237,66 @@ final class Tmdb {
         return c.matches("G|PG|M|MA15\\+|R18\\+|X18\\+|C|P") ? c : "";
     }
 
+    /**
+     * A YouTube trailer for the title (TMDB lists YouTube keys only): an official English trailer first, then any
+     * trailer, then a teaser. null when there is none.
+     */
+    String trailerKey(boolean tv, int id) throws IOException, JSONException {
+        JSONArray r = get("/" + (tv ? "tv" : "movie") + "/" + id + "/videos", Map.of("include_video_language", "en,null"))
+                .optJSONArray("results");
+        String best = null;
+        int bestScore = 0;
+        for (int i = 0; r != null && i < r.length(); i++) {
+            JSONObject v = r.getJSONObject(i);
+            if (!"YouTube".equals(v.optString("site")) || v.optString("key").isEmpty()) continue;
+            String type = v.optString("type");
+            int score = "Trailer".equals(type) ? 4 : "Teaser".equals(type) ? 2 : 0;
+            if (score == 0) continue;
+            if (v.optBoolean("official")) score += 1;
+            if (score > bestScore) {
+                bestScore = score;
+                best = v.optString("key");
+            }
+        }
+        return best;
+    }
+
+    /** The TMDB id of a show by its exact name (a Watch Next row's title), or 0 when none matches. */
+    int tvIdByName(String name) throws IOException, JSONException {
+        JSONArray r = get("/search/tv", Map.of("query", name)).optJSONArray("results");
+        for (int i = 0; r != null && i < r.length(); i++) {
+            JSONObject o = r.getJSONObject(i);
+            if (o.optString("name").equalsIgnoreCase(name.trim()) || o.optString("original_name").equalsIgnoreCase(name.trim())) {
+                return o.optInt("id");
+            }
+        }
+        return 0;
+    }
+
+    /** A show's details, which carry last_episode_to_air; the show as an Item in it.item. */
+    static final class Show {
+        Item item;
+        String lastAirDate = "";
+        int season, episode;
+    }
+
+    Show show(int id) throws IOException, JSONException {
+        JSONObject o = get("/tv/" + id, null);
+        Show s = new Show();
+        JSONArray genres = o.optJSONArray("genres");
+        JSONArray ids = new JSONArray();
+        for (int i = 0; genres != null && i < genres.length(); i++) ids.put(genres.getJSONObject(i).optInt("id"));
+        o.put("genre_ids", ids);
+        s.item = fromJson(o, true);
+        JSONObject last = o.optJSONObject("last_episode_to_air");
+        if (last != null) {
+            s.lastAirDate = last.optString("air_date", "");
+            s.season = last.optInt("season_number");
+            s.episode = last.optInt("episode_number");
+        }
+        return s;
+    }
+
     /** TMDB's keyword id for a word or phrase ("christmas"), or null when no keyword has that exact name. */
     String keywordId(String word) throws IOException, JSONException {
         JSONArray results = get("/search/keyword", Map.of("query", word)).optJSONArray("results");

@@ -72,7 +72,9 @@ final class Feed {
             // popular, which is mostly old). Topped up from the catalogue only if the week has too few here.
             Future<List<Item>> topTv = pool.submit(() -> thisWeek(tmdb, subs, true));
             Future<List<Item>> topMovies = pool.submit(() -> thisWeek(tmdb, subs, false));
-            Future<List<Item>> netflix = pool.submit(() -> netflixTop10(tmdb));
+            Services.Service nf = Services.byName("Netflix");
+            boolean hasNetflix = nf != null && nf.pkg != null;   // a TV may have the app but no account
+            Future<List<Item>> netflix = pool.submit(() -> hasNetflix ? netflixTop10(tmdb) : new ArrayList<Item>());
             Future<List<Item>> newMovies = pool.submit(() -> merged(tmdb, all, false, Map.of(
                     "sort_by", "popularity.desc", "primary_release_date.gte", Tmdb.daysAgo(120),
                     "primary_release_date.lte", Tmdb.daysAgo(0), "vote_count.gte", "10")));
@@ -101,6 +103,17 @@ final class Feed {
                 return out;
             });
 
+            String season = Moments.season(Moments.now(ctx));
+            Future<List<Item>> festive = pool.submit(() -> {
+                if (season == null) return new ArrayList<Item>();
+                String keyword = tmdb.keywordId(season);
+                if (keyword == null) return new ArrayList<Item>();
+                List<Item> found = first(merged(tmdb, all, false, Map.of("sort_by", "popularity.desc", "with_keywords", keyword,
+                        "certification_country", "AU", "certification.lte", "PG", "vote_count.gte", "50")), 20);
+                ShelfArt.rate(tmdb, found);
+                return found;
+            });
+
             // Each row on its own: one feed timing out must not take the rows after it down with it.
             add(rows, "Top 10 Shows This Week", rank(safe(topTv), 10), true);
             add(rows, "Top 10 Movies This Week", rank(safe(topMovies), 10), true);
@@ -109,7 +122,10 @@ final class Feed {
             fresh.addAll(safe(newMovies));
             sortByPopularity(fresh);
             add(rows, "New on Your Services", first(dedupe(fresh), 20), false);
-            add(rows, "Family Movie Night", familyMix(ctx, safe(familyLiked), safe(familyNew), safe(familyClassic)), false);
+            if (season != null) add(rows, Moments.seasonRow(season), safe(festive), false);
+            List<Item> family = familyMix(ctx, safe(familyLiked), safe(familyNew), safe(familyClassic));
+            ShelfArt.rate(tmdb, family);   // Friday movie night shows each film's rating
+            add(rows, "Family Movie Night", family, false);
         } catch (Exception e) {
             Log.w(TAG, "building rows failed", e);
         } finally {
@@ -150,6 +166,7 @@ final class Feed {
     private static void keepMissing(List<Row> rows, List<Row> cached) {
         for (int i = 0; i < cached.size(); i++) {
             Row old = cached.get(i);
+            if (Moments.isSeasonRow(old.title)) continue;   // a season's row ends with the season
             boolean have = false;
             for (Row r : rows) if (r.title.equals(old.title)) have = true;
             if (!have) rows.add(Math.min(i, rows.size()), old);

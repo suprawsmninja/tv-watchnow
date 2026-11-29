@@ -42,6 +42,8 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
     private final float dp;
     private final RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
     private List<Feed.Row> rows = new ArrayList<>();
+    /** Plays a muted trailer in the card focus rests on; null for none. */
+    Trailer trailer;
 
     RowsAdapter(Context ctx, Images images, Listener listener) {
         this.ctx = ctx;
@@ -147,11 +149,12 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
 
     private CardHolder focusedHolder;
     private Item focusedCard;
+    private boolean focusedRated;
 
     /** The focused card's line again, once something it depends on (its deep link) has arrived. */
     void refreshFocusedCaption() {
         if (focusedHolder == null || focusedCard == null || focusedCard.shuffle || !focusedHolder.frame.hasFocus()) return;
-        focusedHolder.title.setText(caption(focusedCard));
+        focusedHolder.title.setText(caption(focusedCard, focusedRated));
     }
 
     /** Surprise Me: a small glyph and one line at poster width, the full label once it opens out. */
@@ -243,7 +246,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 h.title.setText(it.title);
                 restShuffle(h, false);
             } else if (cover) {
-                h.title.setText(caption(it));
+                h.title.setText(caption(it, rated(row)));
                 h.wideTitle.setText(it.title);
                 images.load(it.poster, px(POSTER_W), h.image);
             } else if (!it.shuffle) {
@@ -277,6 +280,7 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                 if (focused) {
                     focusedHolder = h;
                     focusedCard = it;
+                    focusedRated = rated(row);
                     parkAtStart(h);
                     remembered.put(row.title, h.getBindingAdapterPosition());
                 }
@@ -296,10 +300,14 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
                     h.frame.setPivotY(h.frame.getHeight());
                     h.frame.animate().scaleX(s).scaleY(s).translationZ(focused ? px(14) : 0).setDuration(160).start();
                     h.title.setTextColor(focused ? 0xFFFFFFFF : 0xB3FFFFFF);
-                    h.title.setText(focused ? caption(it) : it.title);
+                    h.title.setText(focused ? caption(it, rated(row)) : it.title);
                 }
                 if (h.cover) h.frame.animate().translationZ(focused ? px(14) : 0).setDuration(160).start();
                 if (focused) listener.onFocused(rowIndex, it);
+                if (trailer != null) {
+                    if (focused) trailer.focus(it, h.frame);
+                    else if (trailer.on(h.frame)) trailer.stop();
+                }
             });
         }
     }
@@ -339,6 +347,10 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
      * its home, "▶ Resume on Disney+" for something part-watched. Then the year at most.
      */
     static String caption(Item it) {
+        return caption(it, false);
+    }
+
+    static String caption(Item it, boolean rated) {
         String sub = it.subtitle == null ? "" : it.subtitle;
         if (it.pkg != null) {
             // Watch Next: the app opens straight at the episode. One verb per state across the row, then the episode;
@@ -352,7 +364,14 @@ final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.RowHolder> {
         String year = m.find() ? m.group() : "";
         if (it.service == null) return year;
         String lead = it.link != null ? "▶  Play on " + it.service.name : "↗  Open " + it.service.name;
+        // Family and seasonal films carry their Australian rating: "▶ Play on Disney+ · PG · 2021".
+        if (rated && it.cert != null && !it.cert.isEmpty()) lead = lead + " · " + it.cert;
         return Text.dots(year.isEmpty() ? lead : lead + " · " + year);
+    }
+
+    /** Rows whose cards show the film's rating: Family Movie Night and the season's films. */
+    static boolean rated(Feed.Row row) {
+        return row.title.equals("Family Movie Night") || Moments.isSeasonRow(row.title);
     }
 
     /** What TalkBack reads for a card: the title, its service and details, and how far through it is. */

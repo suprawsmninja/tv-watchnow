@@ -28,14 +28,14 @@ public final class ShelfProvider extends ContentProvider {
 
     @Override
     public Cursor query(@NonNull Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        MatrixCursor c = new MatrixCursor(new String[]{"title", "service", "image", "logo", "meta", "package", "link"});
+        MatrixCursor c = new MatrixCursor(new String[]{"title", "service", "image", "logo", "meta", "package", "link", "kicker", "lead"});
         List<String> path = uri.getPathSegments();
         if (getContext() == null || path.size() != 2 || !"slides".equals(path.get(0))) return c;
         ShelfArt.refreshIfStale(getContext());
         for (ShelfArt.Slide s : ShelfArt.read(getContext(), path.get(1))) {
             String base = "content://" + AUTHORITY + "/img/";
             c.addRow(new Object[]{s.title, s.service, base + s.file, s.logo.isEmpty() ? null : base + s.logo,
-                    Text.dots(s.meta), s.pkg, s.link});
+                    Text.dots(s.meta), s.pkg, s.link, s.kicker, s.lead ? 1 : 0});
         }
         return c;
     }
