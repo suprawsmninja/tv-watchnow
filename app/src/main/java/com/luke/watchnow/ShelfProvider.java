@@ -32,10 +32,11 @@ public final class ShelfProvider extends ContentProvider {
         List<String> path = uri.getPathSegments();
         if (getContext() == null || path.size() != 2 || !"slides".equals(path.get(0))) return c;
         ShelfArt.refreshIfStale(getContext());
+        boolean adultOk = ShelfArt.adultTrailersNow(getContext());
         for (ShelfArt.Slide s : ShelfArt.read(getContext(), path.get(1))) {
             String base = "content://" + AUTHORITY + "/img/";
             c.addRow(new Object[]{s.title, s.service, base + s.file, s.logo.isEmpty() ? null : base + s.logo,
-                    Text.dots(s.meta), s.pkg, s.link, s.kicker, s.lead ? 1 : 0, s.trailer});
+                    Text.dots(s.meta), s.pkg, s.link, s.kicker, s.lead ? 1 : 0, s.adult && !adultOk ? "" : s.trailer});
         }
         return c;
     }

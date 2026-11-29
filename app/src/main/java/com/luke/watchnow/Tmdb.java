@@ -230,6 +230,34 @@ final class Tmdb {
         return "";
     }
 
+    /**
+     * Whether a title is for adults: rated MA15+ or R18+ here, or, where TMDB has no Australian rating, TV-MA, R or
+     * NC-17 in the US. Unrated titles count as not adult.
+     */
+    boolean adult(boolean tv, int id) throws IOException, JSONException {
+        String au = certification(tv, id);
+        if (!au.isEmpty()) return au.equals("MA15+") || au.equals("R18+") || au.equals("X18+");
+        if (tv) {
+            JSONArray r = get("/tv/" + id + "/content_ratings", null).optJSONArray("results");
+            for (int i = 0; r != null && i < r.length(); i++) {
+                JSONObject o = r.getJSONObject(i);
+                if ("US".equals(o.optString("iso_3166_1"))) return "TV-MA".equalsIgnoreCase(o.optString("rating").trim());
+            }
+            return false;
+        }
+        JSONArray r = get("/movie/" + id + "/release_dates", null).optJSONArray("results");
+        for (int i = 0; r != null && i < r.length(); i++) {
+            JSONObject o = r.getJSONObject(i);
+            if (!"US".equals(o.optString("iso_3166_1"))) continue;
+            JSONArray dates = o.optJSONArray("release_dates");
+            for (int d = 0; dates != null && d < dates.length(); d++) {
+                String c = dates.getJSONObject(d).optString("certification").trim().toUpperCase(java.util.Locale.ROOT);
+                if (!c.isEmpty()) return c.equals("R") || c.equals("NC-17");
+            }
+        }
+        return false;
+    }
+
     private static String tidyCert(String c) {
         c = c == null ? "" : c.trim().toUpperCase(java.util.Locale.ROOT);
         if (c.equals("MA 15+") || c.equals("MA15")) return "MA15+";

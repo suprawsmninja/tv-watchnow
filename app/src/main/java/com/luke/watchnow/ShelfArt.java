@@ -42,6 +42,8 @@ final class ShelfArt {
         final String title, file, service, logo, meta, pkg, link;
         /** The title's YouTube trailer key, which the launcher plays behind the header; "" for none. */
         String trailer = "";
+        /** For adults (MA15+, R18+): its trailer is held back in the daytime. */
+        boolean adult;
         /** A small line over the title ("New episode", "Friday movie night"); "" for none. */
         String kicker = "";
         /** One of the slides the shelf opens on (this moment's picks), rather than the everyday mix. */
@@ -68,7 +70,7 @@ final class ShelfArt {
     }
 
     private static File index(Context ctx) {
-        return new File(ctx.getFilesDir(), "shelf-v7.json");
+        return new File(ctx.getFilesDir(), "shelf-v8.json");
     }
 
     static boolean stale(Context ctx) {
@@ -161,7 +163,7 @@ final class ShelfArt {
             for (int i = 0; i < 2; i++) for (List<Item> list : perService) if (list.size() > i) mix.add(list.get(i));
             if (!mix.isEmpty()) out.put(ctx.getPackageName(), slides(ctx, tmdb, mix, keep));
             moments(ctx, tmdb, out, keep);
-            File tmp = new File(ctx.getFilesDir(), "shelf-v7.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "shelf-v8.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(out.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -197,10 +199,29 @@ final class ShelfArt {
                     .put("service", it.service == null ? "" : it.service.name)
                     .put("logo", logo == null ? "" : logo).put("meta", withCert(it))
                     .put("link", it.link == null ? "" : it.link).put("kicker", kicker)
-                    .put("trailer", trailer(ctx, tmdb, it))
+                    .put("trailer", trailer(ctx, tmdb, it)).put("adult", adult(ctx, tmdb, it))
                     .put("pkg", it.service == null || it.service.pkg == null ? "" : it.service.pkg));
         }
         return arr;
+    }
+
+    /** Whether the title is for adults (Tmdb.adult), looked up once and remembered. */
+    static boolean adult(Context ctx, Tmdb tmdb, Item it) {
+        android.content.SharedPreferences cache = ctx.getSharedPreferences("adult", Context.MODE_PRIVATE);
+        String key = it.key();
+        if (cache.contains(key)) return cache.getBoolean(key, false);
+        try {
+            boolean adult = tmdb.adult(it.tv, it.tmdbId);
+            cache.edit().putBoolean(key, adult).apply();
+            return adult;
+        } catch (IOException | JSONException e) {
+            return false;
+        }
+    }
+
+    /** Trailers for adults wait until evening: none from 5 am to 6 pm (Moments' morning and day). */
+    static boolean adultTrailersNow(Context ctx) {
+        return Moments.daypart(Moments.now(ctx)) == Moments.Daypart.NIGHT;
     }
 
     /** The title's trailer key, looked up once and remembered ("" when TMDB has none). */
@@ -324,6 +345,7 @@ final class ShelfArt {
                     s.optString("logo"), s.optString("meta"), s.optString("pkg"), s.optString("link"));
             slide.kicker = s.optString("kicker");
             slide.trailer = s.optString("trailer");
+            slide.adult = s.optBoolean("adult");
             out.add(slide);
         }
         return out;

@@ -71,7 +71,10 @@ final class Trailer {
             work.execute(() -> {
                 String key = null;
                 try {
-                    key = tmdb.trailerKey(it.tv, it.tmdbId);
+                    // Nothing for adults in the daytime.
+                    if (ShelfArt.adultTrailersNow(activity) || !ShelfArt.adult(activity, tmdb, it)) {
+                        key = tmdb.trailerKey(it.tv, it.tmdbId);
+                    }
                 } catch (Exception e) {
                     Log.d(TAG, "trailer lookup failed: " + it.title + ": " + e);
                 }
