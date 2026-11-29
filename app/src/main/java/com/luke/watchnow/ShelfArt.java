@@ -40,6 +40,8 @@ final class ShelfArt {
 
     static final class Slide {
         final String title, file, service, logo, meta, pkg, link;
+        /** The title's YouTube trailer key, which the launcher plays behind the header; "" for none. */
+        String trailer = "";
         /** A small line over the title ("New episode", "Friday movie night"); "" for none. */
         String kicker = "";
         /** One of the slides the shelf opens on (this moment's picks), rather than the everyday mix. */
@@ -66,7 +68,7 @@ final class ShelfArt {
     }
 
     private static File index(Context ctx) {
-        return new File(ctx.getFilesDir(), "shelf-v5.json");
+        return new File(ctx.getFilesDir(), "shelf-v6.json");
     }
 
     static boolean stale(Context ctx) {
@@ -159,7 +161,7 @@ final class ShelfArt {
             for (int i = 0; i < 2; i++) for (List<Item> list : perService) if (list.size() > i) mix.add(list.get(i));
             if (!mix.isEmpty()) out.put(ctx.getPackageName(), slides(ctx, tmdb, mix, keep));
             moments(ctx, tmdb, out, keep);
-            File tmp = new File(ctx.getFilesDir(), "shelf-v5.json.tmp");
+            File tmp = new File(ctx.getFilesDir(), "shelf-v6.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(out.toString().getBytes(StandardCharsets.UTF_8));
             }
@@ -195,9 +197,24 @@ final class ShelfArt {
                     .put("service", it.service == null ? "" : it.service.name)
                     .put("logo", logo == null ? "" : logo).put("meta", withCert(it))
                     .put("link", it.link == null ? "" : it.link).put("kicker", kicker)
+                    .put("trailer", trailer(ctx, tmdb, it))
                     .put("pkg", it.service == null || it.service.pkg == null ? "" : it.service.pkg));
         }
         return arr;
+    }
+
+    /** The title's trailer key, looked up once and remembered ("" when TMDB has none). */
+    private static String trailer(Context ctx, Tmdb tmdb, Item it) {
+        android.content.SharedPreferences cache = ctx.getSharedPreferences("trailers", Context.MODE_PRIVATE);
+        String key = it.key();
+        if (cache.contains(key)) return cache.getString(key, "");
+        try {
+            String found = tmdb.trailerKey(it.tv, it.tmdbId);
+            cache.edit().putString(key, found == null ? "" : found).apply();
+            return found == null ? "" : found;
+        } catch (IOException | JSONException e) {
+            return "";
+        }
     }
 
     /** The title's logo (a transparent PNG, as Disney+ shows over its art), kept on disk; null when TMDB has none. */
@@ -306,6 +323,7 @@ final class ShelfArt {
             Slide slide = new Slide(s.optString("title"), s.optString("file"), s.optString("service"),
                     s.optString("logo"), s.optString("meta"), s.optString("pkg"), s.optString("link"));
             slide.kicker = s.optString("kicker");
+            slide.trailer = s.optString("trailer");
             out.add(slide);
         }
         return out;
